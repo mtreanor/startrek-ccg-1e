@@ -69,3 +69,7 @@ node scripts/build-cards.mjs    # public/data/*.json and data/sheet-import.csv
 
 Card text comes from the CardGuide wiki, whose text is shared under CC BY-SA. Card images
 and Star Trek are the property of their owners. This is an unofficial fan site.
+
+The Enterprise-D picture (`public/enterprise-d.png`) is colored from Andrew Probert's
+drawing in [U.S. design patent D307,923](https://commons.wikimedia.org/wiki/File:USD307923_art_(Andrew_Probert,_toy_starship,_Enterprise).png),
+marked public domain on Wikimedia Commons.

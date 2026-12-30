@@ -51,11 +51,13 @@ export default function App() {
   );
 }
 
+const Logo = () => <img className="logo" src={`${import.meta.env.BASE_URL}enterprise-d.png`} alt="" width="54" height="54" />;
+
 function Home({ unknown }) {
   return (
     <div className="app">
       <header className="topbar">
-        <div className="brand"><span className="logo" aria-hidden="true">🖖</span><h1>Star Trek CCG Collections</h1></div>
+        <div className="brand"><Logo /><h1>Star Trek CCG Collections</h1></div>
         <div className="actions"><ThemePicker /></div>
       </header>
       {unknown && <div className="notice error">No one called “{unknown}” here.</div>}
@@ -183,7 +185,7 @@ function Collection({ person }) {
     <div className="app">
       <header className="topbar">
         <div className="brand">
-          <a className="logo" href={import.meta.env.BASE_URL} aria-label="All collections" title="All collections">🖖</a>
+          <a className="logo-link" href={import.meta.env.BASE_URL} aria-label="All collections" title="All collections"><Logo /></a>
           <h1>{person.name}'s Star Trek CCG</h1>
         </div>
         <div className="actions">

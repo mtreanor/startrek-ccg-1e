@@ -10,7 +10,7 @@ export const THEMES = {
   ds9: { label: 'Deep Space Nine', font: 'Oxanium:wght@400;600;700' },
 };
 
-const OPTIONS = ['tng', 'ds9', 'dark', 'light'];
+const OPTIONS = ['ds9', 'tng', 'dark', 'light'];
 const STORAGE_KEY = 'stccg-theme';
 
 function storedTheme() {
