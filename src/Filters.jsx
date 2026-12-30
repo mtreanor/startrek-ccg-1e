@@ -12,7 +12,7 @@ export function useCloseOutside(ref) {
 }
 
 // A dropdown of set checkboxes. selected: null for every set, or the checked ones.
-// options: [{ name, owned, total }]
+// options: [{ name, year, owned, total }]
 export function SetFilter({ options, selected, onChange }) {
   const ref = useRef(null);
   useCloseOutside(ref);
@@ -39,7 +39,7 @@ export function SetFilter({ options, selected, onChange }) {
           <div className="series-row" key={o.name}>
             <label>
               <input type="checkbox" checked={checked(o.name)} onChange={() => toggle(o.name)} />
-              <span>{o.name}</span>
+              <span>{o.name} <span className="series-year">{o.year}</span></span>
             </label>
             <span className="series-count" title={`${o.owned} of ${o.total} owned`}>
               {o.owned === o.total ? '★ ' : ''}{o.owned}/{o.total}

@@ -67,7 +67,7 @@ let cards = official.map((c, i) => {
   return {
     id: c.ID, name: c.Name, set: SET_NAMES[c.Set] || c.Set, order: releaseOrder(c.Released), i,
     type: cardType(c.Type), aff: AFFILIATIONS.filter((a) => (a === 'Borg' ? /Borg/ : new RegExp(a)).test(c.Affiliation)),
-    rarity: RARITY[c.Rarity] || c.Rarity, foil: /foil/i.test(c.Printing) || /foil/i.test(c.Set), alt, number, year: /\d{4}/.exec(c.Released)[0],
+    rarity: RARITY[c.Rarity] || c.Rarity, foil: /foil/i.test(c.Printing) || /foil/i.test(c.Set), alt, number, year: /\d{4}(-\d{4})?/.exec(c.Released)[0].replace('-', '–'),
     wiki: c['Wiki Page'], text,
   };
 });

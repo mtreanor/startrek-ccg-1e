@@ -13,7 +13,7 @@ test('no fan-made sets or errata in the card list', () => {
   // Sets, not names: Decipher did print a card called Homefront.
   const fan = /errata|remaster|traditional|virtual|homefront|supplemental/i;
   assert.deepEqual(cards.filter((c) => fan.test(`${c.set} ${c.rarity}`) || /\((?:errata|\w+ TCC|VP.*)\)/i.test(c.wiki || '')), []);
-  assert.ok(cards.every((c) => Number(c.year) >= 1994 && Number(c.year) <= 2006));
+  assert.ok(cards.every((c) => c.year.split('–').every((y) => Number(y) >= 1994 && Number(y) <= 2006)));
 });
 
 test('the import file has one row per card, with matching ids', () => {

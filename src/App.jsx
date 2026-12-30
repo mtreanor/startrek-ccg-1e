@@ -117,7 +117,7 @@ function Collection({ person }) {
   const setOptions = useMemo(() => {
     const byName = new Map(); // in release order, as the cards are
     for (const c of cards) {
-      const o = byName.get(c.set) || { name: c.set, owned: 0, total: 0 };
+      const o = byName.get(c.set) || { name: c.set, year: c.year, owned: 0, total: 0 };
       o.total++;
       if (c.copies) o.owned++;
       byName.set(c.set, o);
