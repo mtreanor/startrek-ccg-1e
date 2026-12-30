@@ -1,0 +1,154 @@
+/* Color themes, chosen with the picker at the top right (src/themes.jsx).
+ * Each theme sets the variables below; styles.css only uses the variables.
+ * A few themes add touches of their own after their variables. */
+
+/* ---- Dark (the default, and the base the other themes override) ---- */
+:root, html[data-theme="dark"] {
+  --scheme: dark;
+  --font-body: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-display: var(--font-body);
+  --radius: 10px; --radius-sm: 8px; --radius-pill: 99px;
+  --bg: #111214; --bg-2: #18191c; --panel: #1c1d21; --line: #2c2e34;
+  --text: #ececef; --muted: #9a9ca5;
+  --accent: #6ea8ff; --on-accent: #0a1426; --accent-2: #4fd1b5;
+  --danger: #ff6b6b; --danger-bg: #3a1a1d; --danger-text: #ffd0d0;
+  --info-bg: #12302b; --info-text: #c9f5ea;
+  --selected: #26334d;
+  --table-bg: #16171acc; --row-line: #24262b; --row-hover: #202227;
+  --toggle-off: #34363d; --knob: #d9dbe0;
+  --shadow: #000000aa; --backdrop: #000000b3;
+  --glow-1: #1a2340; --glow-2: #12302b;
+  --r-common: #b9bcc5; --r-uncommon: #9fc3e6; --r-rare: #e8c766; --r-mythic: #ff8a4c; --r-special: #c49bff; --r-land: #7fd18b;
+}
+
+/* ---- Light ---- */
+html[data-theme="light"] {
+  --scheme: light;
+  --bg: #f4f5f7; --bg-2: #ffffff; --panel: #ffffff; --line: #dfe2e8;
+  --text: #15181e; --muted: #5f6673;
+  --accent: #2f5bd3; --on-accent: #ffffff; --accent-2: #0f7c74;
+  --danger: #c62f3a; --danger-bg: #fde8ea; --danger-text: #8f1d27;
+  --info-bg: #e3f3f1; --info-text: #0b4f4a;
+  --selected: #e3e9fa; --selected-text: #1c3c94;
+  --table-bg: #ffffff; --row-line: #eceef2; --row-hover: #f3f6fc;
+  --toggle-off: #cfd4dd; --knob: #ffffff;
+  --shadow: #1a20302a; --backdrop: #10141c80;
+  --glow-1: #dfe7fb; --glow-2: #dff2ee;
+  --star: #d39b00;
+  --r-common: #5f6673; --r-uncommon: #3c6e9c; --r-rare: #a87a10; --r-mythic: #c4501c; --r-special: #7a4bc4; --r-land: #2f8a42;
+}
+
+/* ---- Star Trek: The Next Generation ----
+ * LCARS, the Enterprise-D's computer screens: flat orange, peach, lilac and
+ * periwinkle blocks with rounded ends on black, tall condensed capitals. */
+html[data-theme="tng"] {
+  --font-body: "Antonio", "Arial Narrow", sans-serif;
+  --font-display: "Antonio", "Arial Narrow", sans-serif;
+  --display-case: uppercase; --display-spacing: .06em; --h1-size: 1.9rem; --display-weight: 700;
+  --radius: 22px; --radius-sm: 999px;
+  --bg: #000000; --bg-2: #0b0b12; --panel: #07070c; --line: #3b3b66;
+  --text: #ffe6cc; --muted: #cc99cc; --heading: #ff9900;
+  --accent: #ff9900; --on-accent: #000000; --accent-2: #99ccff;
+  --lcars-peach: #ff9966; --lcars-tan: #ffcc99; --lcars-lilac: #cc99cc; --lcars-blue: #9999ff; --lcars-red: #cc6666;
+  --danger: #ff5f5f; --danger-bg: #2a0b0b; --danger-text: #ffc4c4;
+  --info-bg: #0b1a2a; --info-text: #cfe6ff;
+  --selected: #9999ff; --selected-text: #000000;
+  --table-bg: #000000; --row-line: #1c1c30; --row-hover: #15152a;
+  --toggle-off: #333355; --knob: #ffcc99;
+  --shadow: #000000; --backdrop: #000000cc;
+  --glow-1: transparent; --glow-2: transparent;
+  --r-common: #ffcc99; --r-uncommon: #99ccff; --r-rare: #ffcc66; --r-mythic: #ff7744; --r-special: #cc99cc; --r-land: #99dd88;
+  font-size: 16px; letter-spacing: .02em;
+}
+html[data-theme="tng"] .topbar {
+  padding-bottom: 18px;
+  background: linear-gradient(90deg, var(--accent) 0 46%, transparent 46% 47%, var(--lcars-lilac) 47% 66%,
+    transparent 66% 67%, var(--lcars-blue) 67% 84%, transparent 84% 85%, var(--lcars-peach) 85%) bottom / 100% 10px no-repeat;
+  border-radius: 0 0 0 10px;
+}
+html[data-theme="tng"] .panel,
+html[data-theme="tng"] .notice,
+html[data-theme="tng"] .table-wrap { border: 0; border-left: 14px solid var(--lcars-blue); border-radius: var(--radius) 0 0 var(--radius); }
+html[data-theme="tng"] .panel:nth-of-type(2n) { border-left-color: var(--lcars-peach); }
+html[data-theme="tng"] .panel h3 { color: var(--lcars-tan); font-size: .95rem; }
+html[data-theme="tng"] .cards th { background: var(--lcars-peach); }
+html[data-theme="tng"] .cards th .sort { color: #000; font-size: .9rem; }
+html[data-theme="tng"] .cards th .sort-arrow { color: #000; }
+html[data-theme="tng"] .primary,
+html[data-theme="tng"] .ghost,
+html[data-theme="tng"] .set-buttons a { text-transform: uppercase; letter-spacing: .06em; }
+html[data-theme="tng"] .ghost { background: var(--lcars-lilac); color: #000; border-color: var(--lcars-lilac); }
+html[data-theme="tng"] .set-buttons a { background: var(--lcars-tan); color: #000; border-color: var(--lcars-tan); }
+html[data-theme="tng"] .set-buttons a.active { background: var(--accent); border-color: var(--accent); }
+
+/* ---- Star Trek: Deep Space Nine ----
+ * Palette: plum #4d3238, lavender #a4aed7, slate blue #7f86a4, gunmetal
+ * #55585a, oxblood #3f2728, over the station's near-black metal. */
+html[data-theme="ds9"] {
+  --font-body: "Oxanium", "Segoe UI", sans-serif;
+  --font-display: "Oxanium", "Segoe UI", sans-serif;
+  --display-case: uppercase; --display-spacing: .08em; --display-weight: 600;
+  --radius: 4px; --radius-sm: 3px; --radius-pill: 4px;
+  --ds9-plum: #4d3238; --ds9-lavender: #a4aed7; --ds9-slate: #7f86a4; --ds9-gunmetal: #55585a; --ds9-oxblood: #3f2728;
+  --bg: #121013; --bg-2: #1a1619; --panel: #1e1a1d; --line: #3a3438;
+  --text: #e8e6ee; --muted: #9a9db0; --heading: var(--ds9-lavender);
+  --accent: var(--ds9-lavender); --on-accent: #17151f; --accent-2: #9aa3c8;
+  --danger: #e0605a; --danger-bg: #3f2728; --danger-text: #ffd4d0;
+  --info-bg: #23263a; --info-text: #dfe3f7;
+  --selected: var(--ds9-plum); --selected-text: #f1e9ec;
+  --table-bg: #161317cc; --row-line: #2a2529; --row-hover: #241e22;
+  --toggle-off: var(--ds9-gunmetal); --knob: #e8e6ee;
+  --shadow: #000000cc; --backdrop: #0a0709c7;
+  --glow-1: #4d323866; --glow-2: #3f272855;
+  --r-common: #c4c6d0; --r-uncommon: var(--ds9-lavender); --r-rare: #e2c27a; --r-mythic: #e98a6a; --r-special: #c9a3d9; --r-land: #9cc6a0;
+}
+html[data-theme="ds9"] .topbar {
+  padding-bottom: 14px;
+  background: repeating-linear-gradient(90deg, var(--ds9-lavender) 0 46px, transparent 46px 52px,
+    var(--ds9-slate) 52px 74px, transparent 74px 80px, var(--ds9-plum) 80px 112px, transparent 112px 118px) bottom / 100% 5px no-repeat;
+}
+html[data-theme="ds9"] .panel,
+html[data-theme="ds9"] .notice { border-top: 3px solid var(--ds9-plum); background: linear-gradient(180deg, #4d323826, transparent 70px), var(--panel); }
+html[data-theme="ds9"] .panel h3 { color: var(--ds9-lavender); }
+html[data-theme="ds9"] .cards th { background: var(--ds9-plum); border-bottom: 2px solid var(--ds9-oxblood); }
+html[data-theme="ds9"] .cards th .sort { color: #e6dce4; }
+html[data-theme="ds9"] .cards th .sort-arrow { color: var(--ds9-lavender); }
+html[data-theme="ds9"] .set-buttons a.active { background: var(--ds9-plum); border-color: var(--ds9-plum); color: #f1e9ec; }
+
+/* ---- The picker ---- */
+.theme-picker { position: relative; }
+.theme-picker summary {
+  list-style: none; cursor: pointer; color: var(--muted); font-size: .85rem;
+  padding: 6px 22px 6px 8px; border-radius: var(--radius-sm); position: relative;
+}
+.theme-picker summary::-webkit-details-marker { display: none; }
+.theme-picker summary::after { content: '▾'; position: absolute; right: 7px; }
+.theme-picker summary:hover, .theme-picker[open] summary { color: var(--text); }
+.theme-menu {
+  position: absolute; z-index: 30; top: calc(100% + 4px); right: 0; min-width: 190px;
+  display: grid; padding: 6px; background: var(--bg-2);
+  border: 1px solid var(--line); border-radius: var(--radius-sm); box-shadow: 0 10px 30px var(--shadow);
+}
+.theme-menu button {
+  display: flex; align-items: center; gap: 6px; text-align: left; white-space: nowrap;
+  background: none; border: 0; border-radius: var(--radius-sm); padding: 7px 10px; color: var(--text);
+  font-family: var(--font-body); text-transform: none; letter-spacing: normal;
+}
+.theme-menu button:hover { background: var(--row-hover); }
+.theme-menu button.current { color: var(--accent); }
+.theme-menu .check { width: 1em; }
+
+/* On a phone the header's buttons share a row with the picker: let them wrap. */
+@media (max-width: 760px) {
+  .topbar .actions { flex-wrap: wrap; }
+  .topbar .actions > * { white-space: nowrap; }
+  .filters select { max-width: 100%; min-width: 0; }
+}
+
+/* Drop-down menus stay square in every theme. */
+.theme-menu, .theme-menu button, .color-menu, .color-menu button { border-radius: 0; }
+@media (max-width: 760px) {
+  html[data-theme="tng"] .panel,
+  html[data-theme="tng"] .notice,
+  html[data-theme="tng"] .table-wrap { border-left-width: 8px; }
+}
