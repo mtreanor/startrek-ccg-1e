@@ -10,6 +10,9 @@
  * onEdit keeps them in step for changes made in the sheet, doPost for changes
  * made on the site.
  *
+ * addCardDetails() adds or refreshes the card columns (stats, symbols and so
+ * on) from data/card-details.csv, imported as a second tab. See the README.
+ *
  * Setup:
  *   1. Run setUpSheet once (pick it in the toolbar, then Run). It makes the
  *      Owned column's checkboxes, and adds the column if the sheet has none.
@@ -28,6 +31,13 @@ const OWNED_HEADER = 'Owned';
 const COPIES_HEADER = 'Copies';
 // The columns the site may change.
 const EDITABLE = ['Copies', 'Decks', 'Notes'];
+
+// Where the site keeps the symbol pictures, and the cells that show them.
+const ICONS_URL = 'https://mtreanor.com/startrek-ccg-1e/icons/';
+const PICTURES = {
+  Universe: { 'Alternate Universe': 'alternate-universe', Hologram: 'hologram', Orb: 'orb' },
+  Quadrant: { Gamma: 'gamma-quadrant', Delta: 'delta-quadrant', Mirror: 'mirror-quadrant' },
+};
 
 function getSheet_() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
@@ -77,6 +87,95 @@ function setUpSheet() {
   copiesRange.setNumberFormat('0');
   copiesRange.setValues(owned.map(function (o, i) { const n = count_(counts[i][0]); return [o ? n || 1 : n]; }));
   sheet.setFrozenRows(HEADER_ROW);
+  showPictures_(sheet);
+}
+
+// Turns "Gamma" and the like into pictures. They're formulas in the cells, so
+// they move with their rows when the sheet is sorted.
+function showPictures_(sheet) {
+  const rows = sheet.getLastRow() - HEADER_ROW;
+  if (rows < 1) return;
+  Object.keys(PICTURES).forEach(function (header) {
+    const column = headers_(sheet).indexOf(header) + 1;
+    if (column < 1) return;
+    const range = sheet.getRange(HEADER_ROW + 1, column, rows, 1);
+    const formulas = range.getFormulas();
+    range.setValues(range.getValues().map(function (r, i) {
+      const picture = PICTURES[header][r[0]];
+      return [formulas[i][0] || (picture ? '=IMAGE("' + ICONS_URL + picture + '.png")' : r[0])];
+    }));
+    range.setHorizontalAlignment('center');
+  });
+}
+
+// Run this after importing card-details.csv with "Insert new sheet(s)". It
+// fills in the card columns by ID, adding the ones that are missing on the
+// right. If the file has a "Mark Owned" column, its TRUE cards are checked too;
+// nothing is ever unchecked. Safe to run again. Delete the tab afterwards.
+function addCardDetails() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const sheet = getSheet_();
+  const from = ss.getSheets().filter(function (s) {
+    if (s.getName() === sheet.getName() || s.getLastRow() < 2) return false;
+    const h = headers_(s);
+    return h.indexOf(ID_HEADER) >= 0 && h.indexOf('Released') >= 0;
+  })[0];
+  if (!from) throw new Error('Import card-details.csv first: File > Import > Upload, then "Insert new sheet(s)"');
+
+  const details = from.getDataRange().getDisplayValues();
+  const names = details[0];
+  const byId = {};
+  details.slice(1).forEach(function (r) { byId[r[names.indexOf(ID_HEADER)]] = r; });
+  const rows = sheet.getLastRow() - HEADER_ROW;
+  const cells = function (column) { return sheet.getRange(HEADER_ROW + 1, column, rows, 1); };
+  const idColumn = headers_(sheet).indexOf(ID_HEADER) + 1;
+  if (idColumn < 1) throw new Error('No "' + ID_HEADER + '" column');
+  const found = cells(idColumn).getValues().map(function (r) { return byId[String(r[0])]; });
+  const matched = found.filter(Boolean).length;
+  if (!matched) throw new Error('None of the IDs match, so nothing was changed');
+
+  names.forEach(function (name, n) {
+    if (!name || [ID_HEADER, 'Name', 'Mark Owned', 'Marked Owned'].indexOf(name) >= 0) return;
+    let column = headers_(sheet).indexOf(name) + 1;
+    if (column < 1) {
+      column = sheet.getLastColumn() + 1;
+      if (column > sheet.getMaxColumns()) sheet.insertColumnsAfter(sheet.getMaxColumns(), 1);
+      sheet.getRange(HEADER_ROW, column).setValue(name);
+    }
+    const range = cells(column);
+    const now = range.getValues();
+    const formulas = range.getFormulas();
+    range.setValues(found.map(function (d, i) {
+      const value = d ? d[n] : '';
+      // What's already there stays if the file has nothing for it.
+      if (value === '') return [formulas[i][0] || now[i][0]];
+      // Numbers as numbers. The apostrophe keeps the rest as text: 4+4, X, *
+      return [/^-?\d+$/.test(value) ? Number(value) : /^-?\d+%$/.test(value) ? value : "'" + value];
+    }));
+  });
+  showPictures_(sheet);
+
+  const mark = names.indexOf('Mark Owned');
+  let marked = 0;
+  if (mark >= 0) {
+    const ownedRange = cells(headers_(sheet).indexOf(OWNED_HEADER) + 1);
+    const copiesRange = cells(headers_(sheet).indexOf(COPIES_HEADER) + 1);
+    const checks = ownedRange.getValues();
+    const counts = copiesRange.getValues();
+    found.forEach(function (d, i) {
+      if (!d || !isChecked_(d[mark])) return;
+      if (!isChecked_(checks[i][0])) marked++;
+      checks[i][0] = true;
+      counts[i][0] = count_(counts[i][0]) || 1;
+    });
+    ownedRange.setValues(checks);
+    copiesRange.setValues(counts);
+    // Once only: a later run doesn't re-check a card you've unchecked since.
+    from.getRange(1, mark + 1).setValue('Marked Owned');
+  }
+  const message = matched + ' of ' + rows + ' cards filled in' + (mark >= 0 ? ', ' + marked + ' newly marked as owned' : '');
+  console.log(message);
+  ss.toast(message);
 }
 
 // Runs by itself on every edit made in the sheet (also pastes and fills).
@@ -139,7 +238,10 @@ function json_(obj) {
 function doGet() {
   try {
     const sheet = getSheet_();
-    const values = sheet.getDataRange().getValues();
+    // Only as far right as the columns the site uses: it has the card details itself.
+    const needed = [OWNED_HEADER, ID_HEADER].concat(EDITABLE);
+    const last = headers_(sheet).reduce(function (most, h, i) { return needed.indexOf(h) >= 0 ? i + 1 : most; }, 1);
+    const values = sheet.getRange(1, 1, sheet.getLastRow(), last).getValues();
     return json_({ ok: true, sheet: sheet.getName(), headers: values[0], firstRow: HEADER_ROW + 1, rows: values.slice(HEADER_ROW) });
   } catch (err) {
     return json_({ ok: false, error: String(err && err.message || err) });

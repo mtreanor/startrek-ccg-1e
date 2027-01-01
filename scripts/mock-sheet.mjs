@@ -7,25 +7,40 @@ import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { parseCsv } from './csv.mjs';
 
-export function mockSheet(rows, token = 'test') {
+// What a cell holds after text is put in it: a leading apostrophe marks text.
+const typed = (v) => (typeof v === 'string' ? v.replace(/^'/, '') : v);
+function mockTab(name, rows) {
+  const isFormula = (v) => typeof v === 'string' && v.startsWith('=');
   const range = (r, c, h = 1, w = 1) => ({
     getSheet: () => sheet, getRow: () => r, getColumn: () => c, getLastRow: () => r + h - 1, getLastColumn: () => c + w - 1,
-    setValues: (v) => v.forEach((x, i) => x.forEach((y, j) => { rows[r - 1 + i][c - 1 + j] = y; })),
+    setValues: (v) => v.forEach((x, i) => x.forEach((y, j) => { rows[r - 1 + i][c - 1 + j] = typed(y); })),
     insertCheckboxes: () => { for (let i = 0; i < h; i++) for (let j = 0; j < w; j++) rows[r - 1 + i][c - 1 + j] = false; },
-    setNumberFormat() {},
-    getValues: () => rows.slice(r - 1, r - 1 + h).map((x) => x.slice(c - 1, c - 1 + w)),
+    setNumberFormat() {}, setHorizontalAlignment() {},
+    getFormulas: () => rows.slice(r - 1, r - 1 + h).map((x) => Array.from({ length: w }, (_, j) => (isFormula(x[c - 1 + j]) ? x[c - 1 + j] : ''))),
+    getDisplayValues: () => range(r, c, h, w).getValues().map((x) => x.map((v) => (typeof v === 'boolean' ? String(v).toUpperCase() : String(v)))),
+    getValues: () => rows.slice(r - 1, r - 1 + h).map((x) => Array.from({ length: w }, (_, j) => { const v = x[c - 1 + j] ?? ''; return isFormula(v) ? '' : v; })),
     getValue: () => rows[r - 1][c - 1],
-    setValue: (v) => { rows[r - 1][c - 1] = typeof v === 'string' ? v.replace(/^'/, '') : v; },
+    setValue: (v) => { rows[r - 1][c - 1] = typed(v); },
     getFormula: () => '',
   });
   const sheet = {
-    getName: () => 'cards', getLastRow: () => rows.length, getLastColumn: () => rows[0].length,
+    getName: () => name, getLastRow: () => rows.length, getLastColumn: () => rows[0].length,
+    getMaxColumns: () => Math.max(9, rows[0].length), insertColumnsAfter() {},
     setFrozenRows() {}, insertColumnBefore: (c) => rows.forEach((x) => x.splice(c - 1, 0, '')),
     getRange: range, getDataRange: () => range(1, 1, rows.length, rows[0].length),
   };
+  return sheet;
+}
+
+// rows: the cards tab. tabs: more tabs, by name.
+export function mockSheet(rows, token = 'test', tabs = {}) {
+  const sheet = mockTab('cards', rows);
+  const range = sheet.getRange;
+  const all = [sheet, ...Object.entries(tabs).map(([name, r]) => mockTab(name, r))];
   const out = { setMimeType() { return this; } };
   const context = vm.createContext({
-    SpreadsheetApp: { getActiveSpreadsheet: () => ({ getSheets: () => [sheet], getSheetByName: () => sheet }), flush() {} },
+    console: { log() {} },
+    SpreadsheetApp: { getActiveSpreadsheet: () => ({ getSheets: () => all, getSheetByName: () => sheet, toast() {} }), flush() {} },
     ContentService: { createTextOutput: (text) => ({ ...out, text }), MimeType: { JSON: 'json' } },
     PropertiesService: { getScriptProperties: () => ({ getProperty: () => token }) },
     LockService: { getScriptLock: () => ({ waitLock() {}, releaseLock() {} }) },
@@ -34,6 +49,7 @@ export function mockSheet(rows, token = 'test') {
   return {
     rows,
     setUp: () => context.setUpSheet(),
+    addDetails: () => context.addCardDetails(),
     // What Google Sheets does when someone types, pastes or ticks a box.
     edit: (r, c, values) => {
       const cells = range(r, c, values.length, values[0].length);

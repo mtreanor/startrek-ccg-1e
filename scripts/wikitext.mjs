@@ -1,4 +1,10 @@
 // Reads a CardGuide card page: its table of "|label / |value" rows as plain text.
+import { readFileSync } from 'node:fs';
+
+// Symbol picture -> its name. The wiki's own descriptions vary ("Engima").
+const SYMBOLS = new Map(Object.entries(JSON.parse(readFileSync(new URL('../data/icons.json', import.meta.url), 'utf8'))).map(([name, file]) => [file.toLowerCase(), name]));
+SYMBOLS.set('nonaligned.gif', 'Non-Aligned').set('nonalignedmission.jpg', 'Non-Aligned mission');
+
 const ENTITIES = { nbsp: ' ', amp: '&', quot: '"', lt: '<', gt: '>', ndash: '–', mdash: '—', hellip: '…' };
 
 export function plain(value) {
@@ -6,8 +12,10 @@ export function plain(value) {
     .replace(/<!--[\s\S]*?-->/g, '')
     .replace(/\}(?=\d+px)/g, '|')
     .replace(/\[\[File:Skilldot[^\]]*\]\]/gi, '\n• ')
-    // An icon: its description, "[Staff]"; without one, its file name.
+    // A symbol: its name, "[Staff]". Other pictures: their description, or file name.
     .replace(/\[\[(?:File|Image):([^\]|]+)((?:\|[^\]]*)?)\]\]/gi, (_, file, rest) => {
+      const symbol = SYMBOLS.get(file.trim().replace(/_/g, ' ').toLowerCase());
+      if (symbol) return `[${symbol}]`;
       const words = rest.split('|').map((s) => s.trim()).filter((s) => s && !/^(\d*x?\d+px|left|right|center|none|thumb|link=.*)$/i.test(s));
       return `[${words.at(-1) || file.replace(/\.\w+$/, '')}]`;
     })

@@ -2,9 +2,11 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import CardModal from './CardModal.jsx';
 import { DeckPicker, DeckStar } from './DeckMenu.jsx';
 import { OwnedMeter, SetFilter } from './Filters.jsx';
+import { Symbol } from './Symbol.jsx';
 import { loadText, rarityClass, rarityRank } from './cards.js';
 import { Toggle } from './controls.jsx';
 import { copiesIn } from './decks.js';
+import { TYPED } from './icons.js';
 import { PEOPLE, findPerson, sheetUrl } from './people.js';
 import { ThemeContext, ThemePicker, useTheme } from './themes.jsx';
 import { useCollection } from './useCollection.js';
@@ -19,7 +21,7 @@ const SORTS = {
   rarity: { label: 'Rarity', by: (a, b) => rarityRank(a.rarity) - rarityRank(b.rarity) || compare(a.name, b.name) },
   owned: { label: 'Owned first', by: (a, b) => b.copies - a.copies },
 };
-const DEFAULTS = { sets: null, type: '', aff: '', rarity: '', ownership: 'all', deckOnly: false, sort: 'release', dir: 1 };
+const DEFAULTS = { sets: null, type: '', aff: '', rarity: '', uni: '', quadrant: '', icon: '', ownership: 'all', deckOnly: false, sort: 'release', dir: 1 };
 const PAGE = 120; // rows added at a time as you scroll
 
 function loadView(key) {
@@ -128,6 +130,9 @@ function Collection({ person }) {
   const affs = useMemo(() => [...new Set(cards.flatMap((c) => c.aff))].sort(compare), [cards]);
   const rarities = useMemo(() => [...new Set(cards.map((c) => c.rarity))].sort((a, b) => rarityRank(a) - rarityRank(b)), [cards]);
 
+  const quadrants = useMemo(() => ['Alpha', 'Gamma', 'Delta', 'Mirror'].filter((q) => cards.some((c) => c.quadrant === q)), [cards]);
+  const icons = useMemo(() => [...new Set(cards.flatMap((c) => c.icons || []))].sort(compare), [cards]);
+
   // The current list before All/Owned/Missing, which the owned meter counts.
   const scope = useMemo(() => {
     const words = search.trim().toLowerCase().split(/\s+/).filter(Boolean);
@@ -140,9 +145,12 @@ function Collection({ person }) {
       (!view.type || c.type === view.type) &&
       (!view.aff || c.aff.includes(view.aff)) &&
       (!view.rarity || c.rarity === view.rarity) &&
+      (!view.uni || c.uni === view.uni) &&
+      (!view.quadrant || c.quadrant === view.quadrant) &&
+      (!view.icon || c.icons?.includes(view.icon)) &&
       (!view.deckOnly || copiesIn(c, deck) > 0) &&
       (!words.length || ((h) => words.every((w) => h.includes(w.replace(/[’‘]/g, "'"))))(haystack(c))));
-  }, [cards, search, inText, text, view.sets, view.type, view.aff, view.rarity, view.deckOnly, deck]);
+  }, [cards, search, inText, text, view.sets, view.type, view.aff, view.rarity, view.uni, view.quadrant, view.icon, view.deckOnly, deck]);
   const visible = useMemo(() => scope
     .filter((c) => view.ownership === 'all' || (view.ownership === 'owned') === c.copies > 0)
     .sort((a, b) => (SORTS[view.sort].by(a, b) || a.order - b.order) * view.dir), [scope, view.ownership, view.sort, view.dir]);
@@ -174,10 +182,10 @@ function Collection({ person }) {
       </button>
     </th>
   );
-  const choose = (key, all, options) => (
+  const choose = (key, all, options, label = (o) => o) => (
     <select value={view[key]} onChange={(e) => change({ [key]: e.target.value })} aria-label={all.replace('All ', '')}>
       <option value="">{all}</option>
-      {options.map((o) => <option key={o}>{o}</option>)}
+      {options.map((o) => <option key={o} value={o}>{label(o)}</option>)}
     </select>
   );
 
@@ -217,6 +225,9 @@ function Collection({ person }) {
             {choose('type', 'All types', types)}
             {choose('aff', 'All affiliations', affs)}
             {choose('rarity', 'All rarities', rarities)}
+            {choose('quadrant', 'All quadrants', quadrants, (q) => `${q} Quadrant`)}
+            {choose('icon', 'All symbols', icons)}
+            {choose('uni', 'Universal or not', ['Universal', 'Enigma'], (u) => `${TYPED[u]} ${u}`)}
             <div className="segmented" role="group" aria-label="Ownership">
               {['all', 'owned', 'missing'].map((o) => (
                 <button key={o} className={view.ownership === o ? 'active' : ''} aria-pressed={view.ownership === o} onClick={() => change({ ownership: o })}>{o[0].toUpperCase() + o.slice(1)}</button>
@@ -278,7 +289,8 @@ const Row = memo(function Row({ card, deck, act, copiesPending, deckPending }) {
         <Toggle checked={card.copies > 0} label={`${card.copies ? 'Owned' : 'Not owned'}: ${card.name}, ${card.set}`} pending={copiesPending} onChange={(on) => act.current.copies(card, on ? card.kept || 1 : 0)} />
       </td>
       <td className="col-name">
-        <button className="card-name" onClick={() => act.current.open(card.id)}>{card.name}</button>
+        <button className="card-name" onClick={() => act.current.open(card.id)}>{card.uni && <><Symbol name={card.uni} /> </>}{card.name}</button>
+        {card.icons && <span className="row-symbols">{card.icons.map((n) => <Symbol key={n} name={n} />)}</span>}
         {card.copies > 1 && <span className="copies">×{card.copies}</span>}
         {extra && <span className="extra">{extra}</span>}
         <span className="mobile-meta">
@@ -287,7 +299,7 @@ const Row = memo(function Row({ card, deck, act, copiesPending, deckPending }) {
         </span>
       </td>
       <td className="col-type">{card.type}</td>
-      <td className="col-aff">{card.aff.join(' / ')}</td>
+      <td className="col-aff">{card.aff.map((a, i) => <span key={a}>{i > 0 && ' / '}<span className="nowrap"><Symbol name={a} /> {a}</span></span>)}</td>
       <td className="col-rarity"><span className={`rarity-badge ${rarityClass(card.rarity)}`}>{card.rarity}</span></td>
       <td className="col-series">{card.set}</td>
       <td className="col-star"><DeckStar card={card} deck={deck} pending={deckPending} onToggle={() => act.current.star(card)} /></td>

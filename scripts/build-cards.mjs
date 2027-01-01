@@ -1,14 +1,18 @@
 // Builds the site's card files from data/official-cards.csv (which cards exist)
-// and .cache/wiki.json (what they say):
+// and .cache/wiki.json (what they say), with data/card-fixes.json on top: what
+// the wiki lacks or has wrong, read from the cards themselves.
 //   public/data/cards.json  one short entry per printing, in release order
 //   public/data/text.json   lore, game text and stats, by card id
-// Also writes data/sheet-import.csv, the starting spreadsheet.
+// Also writes data/sheet-import.csv, the starting spreadsheet, and
+// data/card-details.csv, the same card columns for adding to an existing one.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { parseCsv, toCsv } from './csv.mjs';
+import { DETAILS, EXPANSIONS, detailRow } from './details.mjs';
 import { readFields } from './wikitext.mjs';
 
 const official = parseCsv(readFileSync('data/official-cards.csv', 'utf8'));
 const wiki = JSON.parse(readFileSync('.cache/wiki.json', 'utf8'));
+const fixes = JSON.parse(readFileSync('data/card-fixes.json', 'utf8'));
 const titleOf = (url) => decodeURIComponent(url.split('/wiki/')[1]).replace(/_/g, ' ');
 const key = (s) => s.normalize('NFKD').toLowerCase().replace(/[^a-z0-9]/g, '');
 
@@ -32,30 +36,37 @@ function releaseOrder(date) {
 // Wiki field -> our field. "none" and blanks are left out.
 const TEXT = {
   lore: ['lore'], skills: ['skills'], text: ['game text'], requires: ['requirements', 'requirement'],
-  classification: ['classification'], shipClass: ['class'], species: ['species'], icons: ['icons'], staffing: ['staffing'],
+  classification: ['classification'], facility: ['subtype'], shipClass: ['class'], species: ['species'], icons: ['icons'], staffing: ['staffing'],
   integrity: ['integrity'], cunning: ['cunning'], strength: ['strength'],
   range: ['range'], weapons: ['weapons'], shields: ['shields'],
-  equipment: ['equipment'], restriction: ['restriction', 'restrictions'], points: ['points'], span: ['span'], quadrant: ['quadrant'], attempt: ['affiliations'],
+  equipment: ['equipment'], restriction: ['restriction', 'restrictions'], points: ['points', 'bonus points'], span: ['span'], quadrant: ['quadrant'], attempt: ['affiliations'],
   attack: ['attack bonus'], defense: ['defense bonus'], damage: ['damage'], hull: ['hull damage'],
   property: ['property logo'],
 };
-const blank = (v) => !v || /^(none|n\/a|-|–|\*|unknown)$/i.test(v.trim());
+const STATS = ['integrity', 'cunning', 'strength', 'range', 'weapons', 'shields', 'points'];
+const blank = (v) => !v || /^(none|n\/a|-|–|unknown)$/i.test(v.trim());
 
 function details(card) {
   const page = card['Wiki Page'] && wiki[titleOf(card['Wiki Page'])];
-  if (!page) return {};
-  const f = readFields(page);
+  const f = page ? readFields(page) : {};
   const out = {};
   for (const [name, labels] of Object.entries(TEXT)) {
     const v = labels.map((l) => f[l]).find((x) => !blank(x));
-    if (v) out[name] = v;
+    if (v && (v !== '*' || STATS.includes(name))) out[name] = v;
   }
+  // "Cunning 7" -> 7, "4 + 4" -> 4+4
+  for (const k of STATS) if (out[k]) out[k] = out[k].replace(/^(Integrity|Cunning|Points) /, '').replace(/\s*([+±])\s*/g, '$1');
+  if (out.shipClass) out.shipClass = out.shipClass.replace(/["’]/g, "'");
+  if (out.icons) out.icons = out.icons.replace(/\[Virtual Promos\]/g, '').trim();
+  if (cardType(card.Type) !== 'Facility') delete out.facility;
+  // Missions show a symbol for the other quadrants and nothing for Alpha.
+  if (cardType(card.Type) === 'Mission' && !out.quadrant && card.ID !== 'q-s-planet-qc') out.quadrant = 'Alpha';
   if (out.quadrant) out.quadrant = out.quadrant.replace(/ ?Quad?r?ant/g, '').trim();
   if (out.attempt) out.attempt = out.attempt.replace(/\[([^\]]+?) mission\]/gi, '[$1]');
   if (out.property) out.property = out.property.replace(/^tar /, 'Star ').replace('Undiscovered County', 'Undiscovered Country').replace('IV;', 'IV:');
   const number = f["collector's number"] || f['collector’s number'];
   if (!blank(number)) out.number = number.split('\n')[0];
-  return out;
+  return { ...out, ...fixes[card.ID] };
 }
 
 const WORDS = ['text', 'skills', 'lore', 'requires'];
@@ -87,18 +98,30 @@ for (const c of cards) {
   if (!hasImage(c)) { const from = others.find(hasImage); if (from) c.image = from.id; else c.image = ''; }
 }
 
-const list = cards.map(({ id, name, set, type, aff, rarity, foil, alt, number, year, wiki: page, image }) => ({
+// What the site filters by: uni (Universal or Enigma), quadrant, and the other
+// symbols, without the expansion's own and the one that only repeats the type.
+function cardSymbols(type, { icons = '', quadrant }) {
+  const all = [...new Set([...icons.matchAll(/\[([^\]]+)\]/g)].map((m) => m[1]))];
+  const uni = all.find((n) => n === 'Universal' || n === 'Enigma');
+  const place = quadrant || /(\w+) Quadrant/.exec(all.join())?.[1];
+  const rest = all.filter((n) => n !== uni && !EXPANSIONS.has(n) && n !== type && !(n === 'Q' && type === 'Q card'));
+  return { ...(uni && { uni }), ...(place && { quadrant: place }), ...(rest.length && { icons: rest }) };
+}
+
+const list = cards.map(({ id, name, set, type, aff, rarity, foil, alt, number, year, wiki: page, image, text }) => ({
   id, name, set, type, rarity, year,
-  ...(aff.length && { aff }), ...(foil && { foil }), ...(alt && { alt }), ...(number && { number }),
+  ...(aff.length && { aff }), ...cardSymbols(type, text), ...(foil && { foil }), ...(alt && { alt }), ...(number && { number }),
   ...(page && { wiki: page.split('/wiki/')[1] }), ...(image !== undefined && { image }),
 }));
 mkdirSync('public/data', { recursive: true });
 writeFileSync('public/data/cards.json', JSON.stringify(list));
 writeFileSync('public/data/text.json', JSON.stringify(Object.fromEntries(cards.map((c) => [c.id, c.text]))));
+const columns = list.map((c, i) => detailRow(c, cards[i].text));
 writeFileSync('data/sheet-import.csv', toCsv([
-  ['Owned', 'Copies', 'Name', 'Set', 'Type', 'Rarity', 'Decks', 'Notes', 'ID'],
-  ...list.map((c) => ['FALSE', 0, c.name, c.set, c.type, c.rarity, '', '', c.id]),
+  ['Owned', 'Copies', 'Name', 'Set', 'Type', 'Rarity', 'Decks', 'Notes', 'ID', ...DETAILS],
+  ...list.map((c, i) => ['FALSE', 0, c.name, c.set, c.type, c.rarity, '', '', c.id, ...columns[i]]),
 ]));
+writeFileSync('data/card-details.csv', toCsv([['ID', 'Name', ...DETAILS], ...list.map((c, i) => [c.id, c.name, ...columns[i]])]));
 
 const noWords = cards.filter((c) => !WORDS.some((w) => c.text[w]));
 console.log(`${list.length} printings; ${borrowedText} took their words from another printing`);

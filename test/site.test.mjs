@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { importRows, mockSheet } from '../scripts/mock-sheet.mjs';
 import { readFields } from '../scripts/wikitext.mjs';
+import { parseCsv } from '../scripts/csv.mjs';
 import { cleanDeckName, formatDecks, parseDecks, withDeck } from '../src/decks.js';
+import { iconSlug, isIcon } from '../src/icons.js';
 import { readRows } from '../src/sheet.js';
 
 const cards = JSON.parse(readFileSync('public/data/cards.json', 'utf8'));
@@ -110,4 +112,42 @@ test('setUpSheet adds the checkbox to an older sheet and keeps its counts', () =
 test('wiki pages read as plain text', () => {
   const f = readFields(`x\n{| style="a"\n|-\n|Lore ([[A (Errata)|Errata]])\n| style="b"|Served on the ''U.S.S. Enterprise''.\n|-\n|Skills\n|\n[[File:Skilldot.jpg|14px]] [[:Category:Honor|Honor]] x2\n[[File:Skilldot.jpg|14px]] Music<br />\n|-\n|Icons\n|[[File:Staff.jpg|Staff|20px]]\n|}`);
   assert.deepEqual(f, { lore: 'Served on the U.S.S. Enterprise.', skills: '• Honor x2\n• Music', icons: '[Staff]' });
+});
+
+test('every symbol the cards use has a picture', () => {
+  const text = JSON.parse(readFileSync('public/data/text.json', 'utf8'));
+  const names = new Set([...cards.flatMap((c) => [...(c.icons || []), ...(c.aff || [])]),
+    ...Object.values(text).flatMap((t) => [...(t.icons || '').matchAll(/\[([^\]]+)\]/g)].map((m) => m[1]))]);
+  assert.deepEqual([...names].filter((n) => !isIcon(n) || !existsSync(`public/icons/${iconSlug(n)}.png`)), []);
+});
+
+test('stats are complete and look like stats', () => {
+  const rows = parseCsv(readFileSync('data/card-details.csv', 'utf8'));
+  const type = new Map(cards.map((c) => [c.id, c.type]));
+  const lacking = (t, ...columns) => rows.filter((r) => type.get(r.ID) === t && columns.some((k) => !r[k])).map((r) => r.ID);
+  assert.deepEqual(lacking('Personnel', 'Integrity', 'Cunning', 'Strength'), []);
+  assert.deepEqual(lacking('Ship', 'Range', 'Weapons', 'Shields', 'Class'), ['borg-cube-fc', 'borg-scout-vessel-fc', 'borg-sphere-fc', 'queen-s-borg-cube-fc', 'queen-s-borg-sphere-fc',
+    'locutus-borg-cube-bog', 'locutus-borg-cube-bog-foil', 'queen-s-borg-cube-reflections', 'borg-cube-p', 'borg-cube-tb', 'borg-probe-tb', 'borg-queen-s-ship-tb', 'borg-tactical-cube-tb']); // Borg ships print no class
+  assert.deepEqual(lacking('Facility', 'Shields', 'Class'), []);
+  assert.deepEqual(lacking('Mission', 'Quadrant'), ['q-s-planet-qc']);
+  assert.deepEqual(lacking('Tactic', 'Attack', 'Defense'), []);
+  const odd = rows.flatMap((r) => ['Integrity', 'Cunning', 'Strength', 'Range', 'Weapons', 'Shields'].filter((k) => r[k] && !/^(-?\d{1,2}|\d{1,2}[+-](\d{1,2}|X)|X|Q|\*|NO)$/.test(r[k])).map((k) => `${r.ID} ${k} ${r[k]}`));
+  assert.deepEqual(odd, []);
+});
+
+test('addCardDetails fills an older sheet by ID and only adds', () => {
+  const details = [['ID', 'Name', 'Released', 'Universe', 'Strength', 'Notes 2', 'Mark Owned'],
+    ['a', 'A', '1995', 'Orb', '4+4', '', 'TRUE'], ['b', 'B', '1996', '', '7', '', ''], ['c', 'C', '1997', 'Hologram', '', '', 'TRUE']];
+  const sheet = mockSheet([['Owned', 'Copies', 'Name', 'Decks', 'Notes', 'ID', 'Notes 2'],
+    [true, 3, 'C', 'Borg', 'mine', 'c', 'keep'], [false, 0, 'A', '', '', 'a', ''], [true, 2, 'B', '', '', 'b', ''], [false, 0, 'Mystery', '', '', 'zz', '']], 'test', { import: details });
+  sheet.addDetails();
+  const picture = (n) => `=IMAGE("https://mtreanor.com/startrek-ccg-1e/icons/${n}.png")`;
+  const want = [['Owned', 'Copies', 'Name', 'Decks', 'Notes', 'ID', 'Notes 2', 'Released', 'Universe', 'Strength'],
+    [true, 3, 'C', 'Borg', 'mine', 'c', 'keep', 1997, picture('hologram'), ''], [true, 1, 'A', '', '', 'a', '', 1995, picture('orb'), '4+4'],
+    [true, 2, 'B', '', '', 'b', '', 1996, '', 7], [false, 0, 'Mystery', '', '', 'zz', '', '', '', '']];
+  assert.deepEqual(sheet.rows, want);
+  sheet.rows[2][0] = false; // unchecked since: running it again leaves that alone
+  sheet.addDetails();
+  assert.deepEqual(sheet.rows[2], [false, ...want[2].slice(1)]);
+  assert.deepEqual(JSON.parse(sheet.get()).headers, want[0].slice(0, 6)); // the site isn't sent the details
 });

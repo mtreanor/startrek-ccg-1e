@@ -368,7 +368,12 @@ html[data-theme="ds9"] .cards th.col-star { color: #e6dce4; }
 .deck-rows, .printings { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
 .deck-rows li, .printings li { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .words { white-space: pre-line; margin: 10px 0 0; }
-.card-icon { display: inline-block; padding: 0 6px; margin: 0 1px; border: 1px solid var(--line); border-radius: 4px; font-size: .82em; color: var(--accent-2); white-space: nowrap; }
+.symbol { height: 1.25em; width: auto; vertical-align: -.28em; border-radius: 3px; }
+.nowrap { white-space: nowrap; }
+.symbol.typed { vertical-align: baseline; border-radius: 0; }
+.row-symbols { display: inline-flex; gap: 3px; margin-left: 8px; vertical-align: -.2em; }
+.row-symbols .symbol { height: 16px; }
+.symbol-names { display: flex; flex-wrap: wrap; gap: 4px 12px; }
 .card-stats { display: flex; gap: 10px; margin: 12px 0 0; }
 .card-stats div { flex: 1; max-width: 120px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; text-align: center; }
 .card-stats dt { font-size: .74rem; color: var(--muted); }

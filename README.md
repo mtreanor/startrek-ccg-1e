@@ -14,7 +14,8 @@ small Apps Script.
    **Replace spreadsheet**, and untick **Convert text to numbers, dates, and formulas**.
 2. **Extensions → Apps Script**. Replace what's there with `apps-script/Code.gs` and save.
    Pick `setUpSheet` in the toolbar and press **Run**, authorizing it when asked. This
-   makes the **Owned** checkboxes. (A sheet from before the checkbox gets the column added.)
+   makes the **Owned** checkboxes and the symbol pictures. (A sheet from before the checkbox
+   gets the column added.)
 3. **Project Settings (gear) → Script properties → Add script property**: `TOKEN`, with a
    password you choose. It's what unlocks editing on the site.
 4. **Deploy → New deployment → Web app**. Execute as **Me**, access **Anyone**.
@@ -38,6 +39,21 @@ card and **Copies** how many:
 The sheet can be sorted and given extra columns. Keep the `Owned`, `Copies`, `Decks`, `Notes` and
 `ID` headers in row 1, and don't change the IDs: the site finds cards by them. `Decks`
 holds the decks a card is in, with copies in braces: `Borg {2}, Klingon`.
+
+### Card details in the sheet
+
+The columns after `ID` (stats, class, quadrant, symbols and so on) describe the cards. The
+site has its own copy, so they're only for reading, sorting and filtering in the sheet. To
+add them to a sheet that lacks them, or to refresh them:
+
+1. Put the current `apps-script/Code.gs` in **Extensions → Apps Script** and save.
+2. **File → Import → Upload** `data/card-details.csv`, and choose **Insert new sheet(s)**.
+3. In Apps Script, pick `addCardDetails` and press **Run**. It matches cards by ID and
+   leaves your own columns alone. The imported tab can then be deleted.
+
+Universe and Quadrant show pictures from the site's `icons` folder, so the site has to be
+published first. Pictures can't be filtered; filter **Icons**, which has every symbol in
+words. Missions with no quadrant symbol are in the Alpha Quadrant.
 
 To add a person, repeat these steps and add an entry to `src/people.js`. Their page is
 made by the build.
@@ -64,8 +80,12 @@ To rebuild from the [CardGuide wiki](https://cardguide.fandom.com/wiki/Star_Trek
 ```bash
 node scripts/fetch-wiki.mjs     # card pages, into .cache/
 node scripts/fetch-images.mjs   # pictures, into public/cards/
-node scripts/build-cards.mjs    # public/data/*.json and data/sheet-import.csv
+node scripts/fetch-icons.mjs    # symbols, into public/icons/
+node scripts/build-cards.mjs    # public/data/*.json, data/sheet-import.csv and data/card-details.csv
 ```
+
+Where the wiki lacks something or has it wrong, `data/card-fixes.json` has what the card
+itself says. `data/icons.json` names the symbols.
 
 Card text comes from the CardGuide wiki, whose text is shared under CC BY-SA. Card images
 and Star Trek are the property of their owners. This is an unofficial fan site.

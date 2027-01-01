@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { imageUrl, loadText, nameKey, rarityClass, wikiUrl } from './cards.js';
+import { Symbol, Words } from './Symbol.jsx';
 import { Stepper, Toggle } from './controls.jsx';
 import { copiesIn } from './decks.js';
+import { isIcon } from './icons.js';
 
 export default function CardModal({ card, cards, canEdit, decks, pending, onCopies, onSave, onOpen, onClose, toasts }) {
   const dialogRef = useRef(null);
@@ -52,7 +54,7 @@ export default function CardModal({ card, cards, canEdit, decks, pending, onCopi
 
         <div className="modal-details">
           <p className="eyebrow">{[card.set, card.year, card.number].filter(Boolean).join(' · ')}</p>
-          <h2 className="modal-title"><span>{card.name}</span></h2>
+          <h2 className="modal-title"><span>{card.uni && <><Symbol name={card.uni} /> </>}{card.name}</span></h2>
           <p className="badges">
             <span className={`rarity-badge ${rarityClass(card.rarity)}`}>{card.rarity}</span>
             {card.foil && <span className="tag">Foil</span>}
@@ -123,35 +125,32 @@ function Notes({ value, disabled, onSave }) {
 }
 
 const FACTS = [
-  ['classification', 'Class'], ['shipClass', 'Ship class'], ['species', 'Species'], ['staffing', 'Staffing'], ['equipment', 'Equipment'], ['restriction', 'Restriction'],
+  ['classification', 'Class'], ['shipClass', 'Ship class'], ['facility', 'Facility'], ['species', 'Species'], ['staffing', 'Staffing'], ['equipment', 'Equipment'], ['restriction', 'Restriction'],
   ['quadrant', 'Quadrant'], ['requires', 'Requires'], ['attempt', 'Attempted by'], ['span', 'Span'], ['points', 'Points'],
   ['attack', 'Attack'], ['defense', 'Defense'], ['damage', 'Damage'], ['hull', 'Hull damage'],
-  ['icons', 'Icons'], ['property', 'From'],
+  ['property', 'From'],
 ];
 const STATS = [['integrity', 'Integrity'], ['cunning', 'Cunning'], ['strength', 'Strength'], ['range', 'Range'], ['weapons', 'Weapons'], ['shields', 'Shields']];
 
 function CardText({ card, text, loading }) {
   const t = text || {};
   const stats = STATS.filter(([k]) => t[k]);
+  const symbols = [...new Set([...(t.icons || '').matchAll(/\[([^\]]+)\]/g)].map((m) => m[1]))].filter(isIcon);
   const wiki = wikiUrl(card);
   return (
     <section className="panel">
       <h3>Card</h3>
-      <p className="type-line">{[card.type, card.aff.join(' / ')].filter(Boolean).join(' · ')}</p>
+      <p className="type-line">{card.type}{card.aff.map((a, i) => <span key={a}>{i ? ' / ' : ' · '}<span className="nowrap"><Symbol name={a} /> {a}</span></span>)}</p>
       {loading && <p className="hint">Loading the card’s text…</p>}
       {t.lore && <p className="flavor"><Words text={t.lore} /></p>}
       {t.skills && <p className="words"><Words text={t.skills.replace(/\n(?=•)/g, '  ')} /></p>}
       {t.text && <p className="words"><Words text={t.text} /></p>}
       {stats.length > 0 && <dl className="card-stats">{stats.map(([k, label]) => <div key={k}><dt>{label}</dt><dd>{t[k]}</dd></div>)}</dl>}
       <dl className="facts">
+        {symbols.length > 0 && <><dt>Symbols</dt><dd className="symbol-names">{symbols.map((n) => <span key={n} className="nowrap"><Symbol name={n} /> {n}</span>)}</dd></>}
         {FACTS.filter(([k]) => t[k]).map(([k, label]) => [<dt key={k}>{label}</dt>, <dd key={`${k}-v`}><Words text={t[k]} /></dd>])}
       </dl>
       {wiki && <div className="external-links"><a className="external" href={wiki} target="_blank" rel="noreferrer">View on CardGuide wiki ↗</a></div>}
     </section>
   );
-}
-
-// Card icons are written [Staff] in the text; show them as small tags.
-function Words({ text }) {
-  return text.split(/(\[[^\]\n]+\])/).map((part, i) => (i % 2 ? <span key={i} className="card-icon">{part.slice(1, -1)}</span> : part));
 }
