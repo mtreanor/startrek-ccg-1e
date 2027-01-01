@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import { num, teamOf } from '../shared/catalog.js';
 import { groupIds } from '../shared/engine.js';
+import { unseedable } from '../shared/rules.js';
 import { zone } from '../shared/zones.js';
 import { Card, useTable } from './Card.jsx';
 import { CardWords } from './bits.jsx';
@@ -79,14 +80,14 @@ export function StageWindow() {
 }
 
 export function PileWindow({ z, onClose }) {
-  const { v, me, act, def, seats } = useTable();
+  const { v, me, act, def, seats, catalog } = useTable();
   const { kind, seat, id } = zone(z);
   const ids = v.zones[z] || [], deck = kind === 'deck' || kind === 'qdeck';
   const title = kind === 'seeds' ? `Under ${def(id)?.name}` : `${seat === me ? 'Your' : `${seats[seat]}’s`} ${{ deck: 'draw deck', qdeck: 'Q-Continuum', discard: 'discard pile', out: 'out-of-play cards', bonus: 'point area', tent: 'Q’s Tent', hand: 'shown cards' }[kind]}`;
   return (
     <Window title={title} onClose={onClose} className="pilewin">
-      <p className="hint">{kind === 'seeds' ? 'The last one is on the bottom, and is faced first.' : deck ? `${v.look?.n ? 'Top card first.' : 'In order, top card first.'} Drag cards out, or right-click them.` : ids.length ? 'Newest first. Drag cards out, or right-click them.' : 'Nothing here.'}</p>
-      <div className="spread">{ids.map((k) => <Card key={k} id={k} plain />)}</div>
+      <p className="hint">{kind === 'seeds' ? `The last one is on the bottom, and is faced first.${v.phase === 'play' ? '' : ' You can take back your own until play begins.'}` : deck ? `${v.look?.n ? 'Top card first.' : 'In order, top card first.'} Drag cards out, or right-click them.` : ids.length ? 'Newest first. Drag cards out, or right-click them.' : 'Nothing here.'}</p>
+      <div className="spread">{ids.map((k) => (kind === 'seeds' && unseedable(v, me, k, catalog).phase ? <div key={k} className="seeded"><Card id={k} plain /><button onClick={() => act({ t: 'unseed', id: k })}>Take back</button></div> : <Card key={k} id={k} plain />))}</div>
       {deck && v.look && <div className="does"><button className="go" onClick={() => { act({ t: 'unlook', shuffle: true }); }} hidden={Boolean(v.look.n) || seat !== me}>Done: shuffle</button><button onClick={() => act({ t: 'unlook' })}>Done, without shuffling</button></div>}
     </Window>
   );

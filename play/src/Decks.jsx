@@ -3,6 +3,7 @@ import { PEOPLE, sheetUrl } from '../../src/people.js';
 import { loadSheet } from '../../src/sheet.js';
 import { SECTIONS, SECTION_NAMES, checkDeck, countOf, emptyDeck, sectionFor } from '../shared/catalog.js';
 import { Link, api, go, pictureOf } from './api.jsx';
+import { Peek, usePeek } from './Peek.jsx';
 import { CardWords, Header } from './bits.jsx';
 
 const CORE = ['Premiere Limited', 'Alternate Universe', 'Q-Continuum'];
@@ -90,6 +91,7 @@ export function DeckBuilder({ id, catalog }) {
   const [focus, setFocus] = useState(null);
   const [limit, setLimit] = useState(60);
   const query = useDeferredValue(view);
+  const root = useRef(null), peek = usePeek(root, Boolean(deck));
   const latest = useRef(null);
   useEffect(() => { api('GET', 'decks').then((all) => { const d = all.find((x) => x.id === id && !x.starter); if (d) setDeck(d); else setError('That deck isn’t there any more.'); }, (e) => setError(e.message)); }, [id]);
 
@@ -144,7 +146,8 @@ export function DeckBuilder({ id, catalog }) {
   const inDeck = (cardId) => SECTIONS.reduce((n, s) => n + (deck.cards[s][cardId] || 0), 0);
   const shown = focus && catalog.get(focus);
   return (
-    <div className="builder">
+    <div className="builder" ref={root}>
+      {peek && <Peek card={catalog.get(peek.id)} at={peek.at} />}
       <Header here="decks"><span className={`saved ${saved}`}>{{ saved: 'Saved', saving: 'Saving…', failed: 'Not saved' }[saved]}</span></Header>
       <div className="finder">
         <div className="filters">
@@ -156,7 +159,7 @@ export function DeckBuilder({ id, catalog }) {
         </div>
         <div className="grid">
           {results.slice(0, limit).map((c) => (
-            <button key={c.id} className="pick" aria-label={`Add ${c.name}`} onClick={() => put(sectionFor(c), c.id, 1)} onMouseEnter={() => setFocus(c.id)} onFocus={() => setFocus(c.id)}>
+            <button key={c.id} className="pick" data-peek={c.id} aria-label={`Add ${c.name}`} onClick={() => put(sectionFor(c), c.id, 1)} onMouseEnter={() => setFocus(c.id)} onFocus={() => setFocus(c.id)}>
               {pictureOf(c) ? <img src={pictureOf(c)} alt="" loading="lazy" /> : <span>{c.name}</span>}
               {inDeck(c.id) > 0 && <b>{inDeck(c.id)}</b>}
             </button>
@@ -180,7 +183,7 @@ export function DeckBuilder({ id, catalog }) {
               {rows.map(([c, k], i) => (
                 <div key={c.id}>
                   {rows[i - 1]?.[0].type !== c.type && s !== 'missions' && s !== 'q' && <h4>{c.type} <span>{rows.filter(([x]) => x.type === c.type).reduce((a, [, x]) => a + x, 0)}</span></h4>}
-                  <div className="entry" onMouseEnter={() => setFocus(c.id)}>
+                  <div className="entry" data-peek={c.id} onMouseEnter={() => setFocus(c.id)}>
                     <span>{c.name}</span>
                     {s !== 'missions' && s !== 'q' && <select aria-label={`Section for ${c.name}`} title="Move to another part of the deck" value={s} onChange={(e) => shift(s, e.target.value, c.id)}><option value="seed">Seed</option><option value="draw">Draw</option><option value="tent">Tent</option></select>}
                     <button aria-label={`Remove one ${c.name}`} onClick={() => put(s, c.id, -1)}>−</button><b>{k}</b><button aria-label={`Add one ${c.name}`} onClick={() => put(s, c.id, 1)}>+</button>

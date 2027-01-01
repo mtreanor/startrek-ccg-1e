@@ -150,8 +150,8 @@ export function judge(state, seat, ids, to, catalog, { index } = {}) {
     }
 
     function putBack() {
-      if (['seed', 'mis'].includes(t.kind)) { no(play ? 'Seeding is over.' : 'Once a card is seeded it stays. Undo takes back a slip.', ''); return; }
-      if (!play) { no(isPile(card.z) ? 'While seeding, cards go on the table, not into piles.' : 'Once a card is seeded it stays. Undo takes back a slip.', ''); return; }
+      if (['seed', 'mis'].includes(t.kind)) { no(play ? 'Seeding is over.' : 'Once a card is seeded it stays. To change it, take it back first.', ''); return; }
+      if (!play) { no(isPile(card.z) ? 'While seeding, cards go on the table, not into piles.' : 'Once a card is seeded it stays. To change it, take it back first.', ''); return; }
       if (t.kind === 'qdeck' && c.type !== 'Q card') { no('Only Q cards go in the Q-Continuum.', ''); return; }
       if (f.kind === 'stage') return;
       if (earned && (t.kind !== 'hand' || /in hand until/i.test(c.text || ''))) return;
@@ -166,7 +166,7 @@ export function judge(state, seat, ids, to, catalog, { index } = {}) {
 
     // ---- Seeding ----
     function seeding() {
-      if (!['seed', 'mis'].includes(f.kind)) { if (isPile(card.z)) ask('Only seed cards are used before play begins.', ''); else ask('Once a card is seeded it stays. Undo takes back a slip.', ''); return; }
+      if (!['seed', 'mis'].includes(f.kind)) { if (isPile(card.z)) ask('Only seed cards are used before play begins.', ''); else ask('Once a card is seeded it stays. To change it, take it back first.', ''); return; }
       if (!(state.fast && state.phase !== 'mission')) {
         if (state.turn !== seat) { no('It’s your opponent’s turn to seed.', ''); return; }
         if (ids.length > 1) { no('You seed one card at a time.', ''); return; }
@@ -342,6 +342,19 @@ export function misseed(c, mission, mine = []) {
 
 // Points needed to win: 100, or more while Q's Planet is unsolved.
 export const goal = (state, catalog) => 100 + (state.zones.line.some((id) => state.cards[id].solved === undefined && catalog.get(state.cards[id].c)?.name === "Q's Planet") ? 40 : 0);
+
+// Can this player take back a card they seeded? Returns the phase it was seeded in, or why not.
+// Only what they already know is used: their own cards, and how many lie at a mission.
+export function unseedable(state, seat, id, catalog) {
+  const card = state.cards[id], c = catalog.get(card?.c);
+  if (!['doorway', 'mission', 'dilemma', 'facility'].includes(state.phase)) return { why: 'The game has begun, so seeded cards stay where they are.' };
+  if (!card || card.o !== seat || !c) return { why: 'You can only take back your own cards.' };
+  if (isPile(card.z)) return { why: 'That card hasn’t been seeded.' };
+  const phase = c.type === 'Mission' ? 'mission' : zone(card.z).kind === 'seeds' ? 'dilemma' : ['Facility', 'Site'].includes(c.type) ? 'facility' : 'doorway';
+  if (card.z === 'line' && Object.keys(state.zones).some((z) => placeOf(state, z) === id && state.zones[z].length)) return { why: `There are cards at ${c.name}. They have to be taken back first.` };
+  if (under(state, id).length) return { why: `Take back what’s on ${c.name} first.` };
+  return { phase };
+}
 
 // ---- Attempting and solving missions ----
 function groupOf(state, catalog, seat, grp) {

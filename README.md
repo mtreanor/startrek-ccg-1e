@@ -73,6 +73,10 @@ What a card's text does is up to the players, as it is with real cards.
 While a card is being dragged, the places it can go are outlined in green. Double-click
 plays a card, and right-click (or press and hold) lists everything else.
 
+Pointing at any card shows it large until the mouse leaves it. Ships and outposts show who
+is aboard as small portraits, which can be dragged, with docked ships alongside. Until play
+begins, a seeded card can be taken back: right-click it, or click the markers by a mission.
+
 Creating a game takes a password. It makes two links, one for each player, and a link is all
 anyone needs to play: it works on any device until the game is deleted. Whoever opens a link
 plays as that player. To copy them again, use **More** during a game (whoever created the

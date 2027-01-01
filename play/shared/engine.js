@@ -4,7 +4,7 @@
 // A rule some card could lift is refused with `may` set; the same action with
 // `force` goes through, and the log says so.
 import { num } from './catalog.js';
-import { canFire, goal, isResponse, judge, judgeAttempt, judgeBattle, judgeEnd, judgeReveal, judgeSolve, misseed, rangeLeft, spanBetween, spanOf, wormholes } from './rules.js';
+import { canFire, goal, isResponse, judge, judgeAttempt, judgeBattle, judgeEnd, judgeReveal, judgeSolve, misseed, rangeLeft, spanBetween, spanOf, unseedable, wormholes } from './rules.js';
 import { exists, inside, isPile, isSecret, placeOf, under, zone } from './zones.js';
 
 export const PHASES = ['doorway', 'mission', 'dilemma', 'facility', 'play'];
@@ -241,6 +241,11 @@ function move(state, seat, a, env) {
   const seeding = PHASES.includes(state.phase) && state.phase !== 'play' && ids.some((id) => ['seed', 'mis'].includes(zone(state.cards[id].z).kind)) && inside(to);
 
   if (isPile(to)) {
+    // Ships docked at an outpost that's lost are left in space.
+    if (['discard', 'out'].includes(target.kind)) for (const id of ids) {
+      const docked = def(id).type === 'Facility' && inside(state.cards[id].z) ? (state.zones[`on:${id}`] || []).filter((k) => def(k).type === 'Ship' && !ids.includes(k)) : [];
+      if (docked.length) { for (const k of docked) delete state.cards[k].dock; place(state, docked, state.cards[id].z); }
+    }
     putAway(state, ids, target.kind, { index, append: target.kind === 'hand' });
     say(state, seat, '', {});
   } else {
@@ -489,6 +494,27 @@ const ACTIONS = {
     say(state, seat, `${state.seats[seat].name} ${state.fast ? 'is done seeding' : 'passed'}.`);
     if (!state.fast && !state.passed[other(seat)]) { if (toSeed(state, other(seat))) state.turn = other(seat); else state.passed[other(seat)] = true; }
     settle(state, env);
+    return null;
+  },
+
+  // Takes back a seeded card, to seed it again. It goes back to that card's phase if
+  // that has passed, and the turn is theirs until they've seeded something.
+  unseed(state, seat, a, env) {
+    const id = typeof a.id === 'string' && Object.hasOwn(state.cards, a.id) ? a.id : fail('That card has moved. Try again.');
+    const { phase, why } = unseedable(state, seat, id, env.catalog);
+    if (why) fail(why);
+    const card = state.cards[id], name = env.catalog.get(card.c).name, from = card.z, z = zone(from), kind = phase === 'mission' ? 'mis' : 'seed';
+    const spot = z.loc && from !== 'line' ? ` from ${z.kind === 'seeds' ? 'under ' : ''}${where(state, env, from)}` : '', known = everyone(state, id);
+    place(state, [id], `${kind}:${seat}`, { index: 0 });
+    state.cards[id] = { c: card.c, o: seat, z: `${kind}:${seat}`, up: false };
+    if (z.kind === 'at' && !(state.zones[from] || []).some((k) => typeOf(state, env, k) === 'Mission')) delete state.cards[z.loc].shared;
+    const back = phase !== state.phase;
+    state.phase = phase;
+    if (state.fast && phase !== 'mission' && !back) state.passed[seat] = false; else state.passed = [false, false];
+    state.turn = seat;
+    const line = (n) => `${state.seats[seat].name} took back ${n}${spot}.`;
+    say(state, seat, line(known ? name : 'a seeded card'), known ? {} : { own: line(name) });
+    if (back) say(state, null, `— Back to the ${phase} phase —`, { mark: true });
     return null;
   },
 

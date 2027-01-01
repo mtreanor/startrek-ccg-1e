@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { PHASES, PHASE_NAMES } from '../shared/engine.js';
-import { isGear, judge, judgeBattle, rangeLeft, spanBetween, spots, wormholes } from '../shared/rules.js';
+import { isGear, judge, judgeBattle, rangeLeft, spanBetween, spots, unseedable, wormholes } from '../shared/rules.js';
 import { isPile, placeOf, zone } from '../shared/zones.js';
 import { Board, Hand, Strip } from './Board.jsx';
 import Side from './Side.jsx';
 import { CardImage, GameContext } from './Card.jsx';
 import { AttemptWindow, BattleWindow, PileWindow, StageWindow } from './Windows.jsx';
 import { Flip } from './Flip.jsx';
+import { Peek, usePeek } from './Peek.jsx';
+import { acting } from './turn.js';
 import { cardMenu, pileMenu } from './menus.js';
 import { gameLink, go } from './api.jsx';
 import { useGame } from './useGame.js';
@@ -35,6 +37,10 @@ export default function Table({ code, seat, catalog, onRefused }) {
   const me = v?.me ?? 0;
   const def = useCallback((id) => catalog.get(v?.cards[id]?.c), [catalog, v]);
 
+  // The browser tab says so too, for when you're looking at something else.
+  const yours = Boolean(v) && !v.solo && acting(v) === me;
+  useEffect(() => { document.title = yours ? '● Your turn · Star Trek CCG' : `Game ${code} · Star Trek CCG`; }, [yours, code]);
+
   // Forget cards that went away.
   useEffect(() => {
     if (!v) return;
@@ -54,10 +60,16 @@ export default function Table({ code, seat, catalog, onRefused }) {
     return () => window.removeEventListener('pointerdown', close, true);
   }, [menu]);
 
+  const peek = usePeek(root, Boolean(v) && v.phase !== 'lobby');
+  const peekZone = useMemo(() => peek && v?.cards[peek.id]?.z, [peek]); // eslint-disable-line -- if the card then moves away, its picture goes too
+
   // ---- Where a card goes when it's dropped on something ----
   const dropOn = useCallback((ids, drop) => {
     if (!v || !ids.length) return null;
     const first = def(ids[0]), type = first?.type || '';
+    // A seeded card dragged back to the cards you seed from.
+    const pileAt = drop.startsWith('z:') ? drop.slice(2) : v.cards[drop.slice(5)]?.z;
+    if (v.phase !== 'play' && ids.length === 1 && !isPile(v.cards[ids[0]].z) && pileAt && isPile(pileAt) && zone(pileAt).seat === me) return { t: 'unseed', id: ids[0] };
     if (drop.startsWith('z:')) {
       let to = drop.slice(2);
       const z = zone(to);
@@ -105,6 +117,7 @@ export default function Table({ code, seat, catalog, onRefused }) {
       return judgeBattle(v, me, { kind: 'ship', ids, target: target.slice(5) }, catalog);
     }
     const a = dropOn(ids, target);
+    if (a?.t === 'unseed') { const { why } = unseedable(v, me, a.id, catalog); return { never: why ? [why] : [], rule: [] }; }
     return a && !ids.every((id) => v.cards[id]?.z === a.to) ? judge(v, me, ids, a.to, catalog, { index: a.index }) : null;
   }, [dropOn, v, def, me, catalog]);
 
@@ -281,17 +294,20 @@ export default function Table({ code, seat, catalog, onRefused }) {
   if (!game) return <div className="page loading">{online ? 'Loading the game…' : 'Connecting to the game…'}</div>;
   if (v.phase === 'lobby') return <Lobby code={code} seat={seat} v={v} preset={game.preset} invite={game.invite} />;
 
+  const mover = acting(v);
   const items = menu && (menu.id ? v.cards[menu.id] && cardMenu(context, sel.has(menu.id) ? [...sel] : [menu.id], menu.id) : pileMenu(context, menu.pile, menu.links));
   return (
     <GameContext.Provider value={context}>
       <Flip n={v.n} view={v} root={root}>
-        <div ref={root} className={`table ${drag ? 'is-dragging' : ''} ${aim ? 'is-aiming' : ''}`}>
+        <div ref={root} className={`table ${mover === me ? 'my-turn' : ''} ${drag ? 'is-dragging' : ''} ${aim ? 'is-aiming' : ''}`}>
           <TopBar code={code} seat={seat} game={game} online={online} zoom={zoom} setZoom={setZoom} />
           <Strip seat={1 - me} />
           <Board zoom={zoom} />
           <Strip seat={me} />
           <Hand />
           <Side hover={hover} />
+          {peek && peekZone && v.cards[peek.id]?.z === peekZone && !drag && !aim && !menu && !big && <Peek card={def(peek.id)} at={peek.at} />}
+          {(mover === me || (v.solo && mover !== null)) && <p key={mover} className={`flash ${mover === me ? 'mine' : 'theirs'}`} aria-hidden="true">{turnWords(v, context.seats)}</p>}
           {(v.attempt) && <AttemptWindow />}
           {v.battle && <BattleWindow />}
           <StageWindow />
@@ -325,6 +341,8 @@ function Menu({ x, y, items, onClose }) {
   );
 }
 
+const turnWords = (v, names) => { const who = acting(v); return who === null ? 'Game over' : v.phase === 'play' && who !== v.turn ? (who === v.me && !v.solo ? 'Fire back?' : `${names[who]}: fire back?`) : who === v.me && !v.solo ? 'Your turn' : `${names[who]}’s turn`; };
+
 // ---- The bar along the top: where the game is, and what to do next ----
 function guide(v, names) {
   const me = v.me, mine = v.turn === me || (v.fast && v.phase !== 'mission'), them = names[1 - me];
@@ -339,6 +357,7 @@ function guide(v, names) {
     case 'over': return { text: 'The game is over.' };
     default:
   }
+  if (v.battle?.kind === 'ship' && v.battle.back === undefined) return { text: `${acting(v) === me && !v.solo ? 'You decide' : `${names[acting(v)]} decides`} whether to return fire.` };
   if (!mine) return { text: v.attempt ? `${them} is attempting a mission.` : `${them} is ${v.step === 'play' ? 'playing a card' : 'giving orders'}.` };
   if (v.attempt) return { text: 'Face each card under the mission, then solve it.' };
   if (v.zones.stage?.length) return { text: 'Do what the card in the middle says, then discard it.' };
@@ -349,13 +368,14 @@ function guide(v, names) {
 function TopBar({ code, seat, game, online, zoom, setZoom }) {
   const { view: v, canUndo } = game;
   return <GameContext.Consumer>{({ act, send, me, seats, setMenu }) => {
-    const g = guide(v, seats), mine = v.turn === me;
+    const g = guide(v, seats), mine = acting(v) === me;
     return (
       <header className="top">
         <button className="leave" onClick={() => go('/')} title="Back to games. This one is saved.">Games</button>
         <ol className="phases">
           {PHASES.map((p) => <li key={p} className={p === v.phase ? 'now' : PHASES.indexOf(p) < PHASES.indexOf(v.phase) ? 'done' : ''} aria-current={p === v.phase ? 'step' : undefined}>{p === 'play' && v.round ? `Turn ${v.round}` : PHASE_NAMES[p]}</li>)}
         </ol>
+        <b className={`whose ${v.phase === 'over' ? '' : mine ? 'mine' : 'theirs'}`}>{turnWords(v, seats)}</b>
         <p className={`guide ${mine ? 'mine' : 'theirs'}`} aria-live="polite">{g.text}</p>
         {!online && <span className="flag bad">Reconnecting…</span>}
         {game.unsaved && <span className="flag bad">Not saving. Retrying…</span>}

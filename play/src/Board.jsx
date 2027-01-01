@@ -1,15 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
 import { spanOf } from '../shared/rules.js';
-import { Card, CardImage, useTable } from './Card.jsx';
+import { acting } from './turn.js';
+import { Card, CardImage, Host, useTable } from './Card.jsx';
 
 function Zone({ z, label, className = '' }) {
-  const { v } = useTable();
+  const { v, def } = useTable();
   const ids = v.zones[z] || [];
-  return <div className={`zone ${ids.length ? '' : 'empty'} ${className}`} data-drop={`z:${z}`} data-label={label}>{ids.map((id) => <Card key={id} id={id} />)}</div>;
+  return <div className={`zone ${ids.length ? '' : 'empty'} ${className}`} data-drop={`z:${z}`} data-label={label}>{ids.map((id) => (/^(sp|pl)/.test(z) && ['Ship', 'Facility', 'Site'].includes(def(id)?.type) ? <Host key={id} id={id} /> : <Card key={id} id={id} />))}</div>;
 }
 
 export function Board({ zoom }) {
-  const { v, me } = useTable();
+  const { v, me, def } = useTable();
   const box = useRef(null);
   const [{ width: wide, height }, setSize] = useState({ width: 1000, height: 500 });
   useEffect(() => {
@@ -17,9 +18,12 @@ export function Board({ zoom }) {
     watch.observe(box.current);
     return () => watch.disconnect();
   }, []);
+  // Docked ships make a location wider.
+  const moored = (z) => (v.zones[z] || []).reduce((n, id) => n + (v.zones[`on:${id}`] || []).filter((k) => def(k)?.type === 'Ship').length, 0);
+  const docks = v.zones.line.reduce((n, loc) => n + 0.85 * Math.max(...[0, 1].map((s) => moored(`sp:${loc}:${s}`))), 0);
   // Five cards deep: orbit and surface on each side of the mission.
   // Shrunk a little if that lets the whole spaceline show at once.
-  const deep = Math.max(46, Math.min(110, (height - 84) / 5 / 1.398)), fit = (wide - 110) / Math.max(1, v.zones.line.length) - 22;
+  const deep = Math.max(46, Math.min(110, (height - 84) / 5 / 1.398)), fit = (wide - 110) / Math.max(1, v.zones.line.length + docks) - 22;
   const width = Math.max(Math.min(deep, 56), Math.min(deep, fit)) * zoom;
   const placing = v.phase === 'mission';
   return (
@@ -69,7 +73,7 @@ function Pile({ kind, seat }) {
   if (!n && !['deck', 'discard'].includes(kind)) return null;
   const secret = ['deck', 'qdeck', 'tent'].includes(kind), top = !secret && v.zones[z]?.[0];
   return (
-    <button className={`pile ${kind}`} data-pile={z} data-drop={`z:${z}`} title={secret ? `${PILE_NAMES[kind]}: ${n} cards` : `Look at the ${PILE_NAMES[kind].toLowerCase()} pile`}
+    <button className={`pile ${kind}`} data-pile={z} data-peek={top || undefined} data-drop={`z:${z}`} title={secret ? `${PILE_NAMES[kind]}: ${n} cards` : `Look at the ${PILE_NAMES[kind].toLowerCase()} pile`}
       onClick={(e) => { if (kind === 'tent' && seat === v.me) setPile(z); else if (secret) setMenu({ x: e.clientX, y: e.clientY, pile: z }); else setPile(z); }}>
       {n ? <CardImage card={top ? def(top) : null} /> : <div className="none" />}<span>{PILE_NAMES[kind]} <b>{n}</b></span>
     </button>
@@ -81,7 +85,7 @@ export function Strip({ seat }) {
   const { v, me, seats, here, setMenu } = useTable();
   const mine = seat === me, hand = v.counts[`hand:${seat}`] || 0;
   return (
-    <section className={`strip ${mine ? 'mine' : 'theirs'} ${v.turn === seat ? 'turn' : ''}`} aria-label={`${seats[seat]}’s table`}>
+    <section className={`strip ${mine ? 'mine' : 'theirs'} ${acting(v) === seat ? 'turn' : ''}`} aria-label={`${seats[seat]}’s table`}>
       <div className="who">
         <b>{seats[seat]}{!here[seat] && <small> away</small>}</b>
         <button className="points" title="Change the score" onClick={(e) => setMenu({ x: e.clientX, y: e.clientY, pile: `score:${seat}` })}>{v.score[seat]}<small> pts</small></button>

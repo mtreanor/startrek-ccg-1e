@@ -15,19 +15,10 @@ export default function Side({ hover }) {
   const chats = v.log.filter((l) => l.chat).length;
   useEffect(() => { if (tab === 'log') setRead(chats); }, [tab, chats]);
   const id = hover && def(hover) ? hover : [...sel].at(-1), card = id && def(id);
-  // Pointing at a card in this panel shows it at reading size, beside the panel.
-  const [peek, setPeek] = useState(null);
-  const point = (e) => {
-    if (e.pointerType === 'touch' || e.buttons) { setPeek(null); return; }
-    const on = e.target.closest('.closer') ? id : e.target.closest('.card')?.dataset.id;
-    setPeek(on && def(on) ? on : null);
-  };
-  const large = peek && v.cards[peek] && def(peek);
   return (
-    <aside className="side" onPointerOver={point} onPointerDown={() => setPeek(null)} onPointerLeave={() => setPeek(null)}>
-      {large && <div className="peek" aria-hidden="true"><CardImage card={large} eager /></div>}
+    <aside className="side">
       <div className="preview">
-        {card ? <><button className="closer" title="Look closer" onClick={() => setBig(id)}><CardImage card={card} eager /></button><CardWords card={card} /></> : <p className="hint">Point at a card to read it. Right-click for everything you can do with it.</p>}
+        {card ? <><button className="closer" data-peek={id} title="Look closer" onClick={() => setBig(id)}><CardImage card={card} eager /></button><CardWords card={card} /></> : <p className="hint">Point at a card to read it. Right-click for everything you can do with it.</p>}
       </div>
       <div className="tabs" role="tablist">
         <button role="tab" aria-selected={tab === 'group'} onClick={() => setTab('group')}>Here</button>

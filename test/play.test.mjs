@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { checkDeck, checkRequires, checkStaffing, parseRequires, skillsOf, teamOf } from '../play/shared/catalog.js';
 import { act, createState, sit, view } from '../play/shared/engine.js';
-import { spanBetween } from '../play/shared/rules.js';
+import { clean, judge, spanBetween } from '../play/shared/rules.js';
 import { STARTERS } from '../play/shared/starters.js';
 import { isPile } from '../play/shared/zones.js';
 import { catalog, seededRandom, sound } from './table.mjs';
@@ -205,4 +205,45 @@ test('random play never loses a card', () => {
       sound(s); view(s, 0); view(s, 1);
     }
   }
+});
+
+test('a seeded card can be taken back until play begins', () => {
+  const e = env(), s = start(e);
+  const go = (seat, a) => { act(s, seat, a, e); sound(s); }, line = () => s.zones.line;
+  const mission = () => { const seat = s.turn, id = s.zones[`mis:${seat}`][0]; go(seat, { t: 'move', ids: [id], to: 'line', index: -1 }); return [seat, id]; };
+  // A mission, after the other player has gone: it's placed again, then play passes back.
+  const [one, first] = mission();
+  mission();
+  go(one, { t: 'unseed', id: first });
+  assert.equal(s.turn, one); assert.equal(s.zones[`mis:${one}`][0], first); assert.equal(line().length, 1);
+  while (s.phase === 'mission') mission();
+  assert.equal(line().length + line().reduce((n, l) => n + (s.zones[`at:${l}`] || []).length, 0), 12);
+  // A dilemma: the other player isn't told which.
+  const seat = s.turn, other = 1 - seat;
+  const dil = s.zones[`seed:${seat}`].find((id) => catalog.get(s.cards[id].c).type === 'Dilemma' && line().some((m) => clean(judge(s, seat, [id], `seeds:${m}`, catalog))));
+  const spot = line().find((m) => clean(judge(s, seat, [dil], `seeds:${m}`, catalog))), name = catalog.get(s.cards[dil].c).name;
+  go(seat, { t: 'move', ids: [dil], to: `seeds:${spot}` });
+  assert.throws(() => act(structuredClone(s), other, { t: 'unseed', id: dil }, e), /own cards/);
+  const host = line().find((m) => s.cards[m].o === seat && m === spot) || spot;
+  assert.throws(() => act(structuredClone(s), s.cards[host].o, { t: 'unseed', id: host }, e), /taken back first/);
+  // Even from the next phase.
+  go(other, { t: 'pass' }); go(seat, { t: 'pass' });
+  assert.equal(s.phase, 'facility');
+  go(seat, { t: 'unseed', id: dil });
+  assert.equal(s.phase, 'dilemma'); assert.equal(s.turn, seat); assert.equal(s.cards[dil].z, `seed:${seat}`);
+  assert.ok(!JSON.stringify(view(s, other).log.slice(-2)).includes(name)); assert.ok(JSON.stringify(view(s, seat).log.slice(-2)).includes(name));
+  assert.equal(view(s, other).cards[dil], undefined);
+  // Seed it again and carry on into play, where it's too late.
+  go(seat, { t: 'move', ids: [dil], to: `seeds:${spot}` });
+  while (s.phase !== 'play') go(s.turn, { t: 'pass' });
+  assert.throws(() => act(s, seat, { t: 'unseed', id: dil }, e), /has begun/);
+});
+
+test('an outpost destroyed by a card takes its people with it, but docked ships are left in space', () => {
+  const e = env(), s = toPlay(e), seat = s.turn, post = Object.keys(s.cards).find((k) => s.cards[k].o === seat && catalog.get(s.cards[k].c).type === 'Facility');
+  const give = (type) => { const id = Object.keys(s.cards).find((k) => s.cards[k].o === seat && /^(deck|hand)/.test(s.cards[k].z) && catalog.get(s.cards[k].c).type === type); const z = s.zones[s.cards[id].z]; z.splice(z.indexOf(id), 1); (s.zones[`on:${post}`] ||= []).push(id); Object.assign(s.cards[id], { z: `on:${post}`, up: true }); return id; };
+  const ship = give('Ship'), who = give('Personnel'), space = s.cards[post].z;
+  act(s, seat, { t: 'move', ids: [post], to: `discard:${seat}`, force: true }, e);
+  sound(s);
+  assert.equal(s.cards[ship].z, space); assert.equal(s.cards[who].z, `discard:${seat}`);
 });

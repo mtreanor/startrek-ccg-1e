@@ -1,3 +1,4 @@
+import { unseedable } from '../shared/rules.js';
 import { zone } from '../shared/zones.js';
 import { THEMES, currentTheme, setTheme } from './themes.js';
 
@@ -6,7 +7,7 @@ const askNumber = (question, initial, run) => { const a = ask(question, initial)
 
 // What can be done with the chosen cards.
 export function cardMenu(t, ids, id) {
-  const { v, me, def, act, send, startAim, setSel, setOpen, setBig, play } = t;
+  const { v, me, def, act, catalog, send, startAim, setSel, setOpen, setBig, play } = t;
   const c = v.cards[id], d = def(id), many = ids.length > 1, z = zone(c.z);
   const move = (to, extra) => act({ t: 'move', ids, to, ...extra });
   const board = !['hand', 'deck', 'discard', 'out', 'bonus', 'seed', 'mis', 'qdeck', 'tent'].includes(z.kind);
@@ -14,6 +15,7 @@ export function cardMenu(t, ids, id) {
   const add = (label, run) => out.push({ label, run });
   const own = ids.every((k) => v.cards[k].o === me);
 
+  if (!many && unseedable(v, me, id, catalog).phase) { add('Take back, to seed again', () => act({ t: 'unseed', id })); out.push('-'); }
   if (c.z === 'line') {
     add('Show this location', () => setOpen(`loc:${id}`));
     add('Look closer', () => setBig(id));
@@ -32,7 +34,7 @@ export function cardMenu(t, ids, id) {
     out.push('-');
     if (/^(pl|sp|on)/.test(c.z)) add('Select everyone here', () => setSel(new Set((v.zones[c.z] || []).filter((k) => v.cards[k].o === c.o && def(k)?.type !== 'Ship' && def(k)?.type !== 'Facility'))));
     if ((v.zones[`on:${id}`] || []).length) add('Show who’s aboard', () => setOpen(`on:${id}`));
-    add(c.stop ? 'Unstop' : 'Stop', () => act({ t: 'stop', ids, on: !c.stop }));
+    add(c.stop ? 'Unstop' : 'Stop (or stun) until next turn', () => act({ t: 'stop', ids, on: !c.stop }));
     if (d?.type === 'Ship' || d?.type === 'Facility') {
       add(c.dmg ? 'Mark repaired' : 'Mark damaged', () => act({ t: 'damage', ids }));
       add('Attack…', () => startAim(ids, `${d.name} fires on…`, (drop) => { if (drop.startsWith('card:')) act({ t: 'battle', kind: 'ship', ids, target: drop.slice(5) }); }));
@@ -48,7 +50,8 @@ export function cardMenu(t, ids, id) {
   } else if (own && d) add(many ? 'Show them to your opponent' : 'Show to your opponent', () => act({ t: 'show', ids }));
   out.push('-');
   const pile = (kind, label, extra) => { if (z.kind !== kind || extra) add(label, () => move(`${kind}:${c.o}`, extra)); };
-  pile('discard', 'Discard');
+  const all = (...types) => ids.every((k) => types.includes(def(k)?.type));
+  pile('discard', !board ? 'Discard' : all('Personnel') ? 'Killed: discard' : all('Ship', 'Facility') ? 'Destroyed: discard, with everyone aboard' : 'Discard');
   if (own || board) {
     pile('hand', own ? 'Take into hand' : 'Return to owner’s hand');
     const deck = d?.type === 'Q card' ? 'qdeck' : 'deck';
