@@ -58,6 +58,64 @@ words. Missions with no quadrant symbol are in the Alpha Quadrant.
 To add a person, repeat these steps and add an entry to `src/people.js`. Their page is
 made by the build.
 
+## Play online
+
+The `play` folder is a second site: a shared table for two people to play the game on, with
+decks made there, the three starter decks, or ones copied from a collection. It has the
+Premiere, Alternate Universe and Q-Continuum cards.
+
+It does the bookkeeping (seeding order, draws, span and RANGE, staffing, scores, battles)
+and refuses moves that break the rules, saying why. Cards change rules in this game, so
+where a card's text could permit a move, the refusal has a button that says one does; the
+log tells both players. Moves nothing could permit, like people loose in space, have none.
+What a card's text does is up to the players, as it is with real cards.
+
+While a card is being dragged, the places it can go are outlined in green. Double-click
+plays a card, and right-click (or press and hold) lists everything else.
+
+Creating a game takes a password. It makes two links, one for each player, and a link is all
+anyone needs to play: it works on any device until the game is deleted. Whoever opens a link
+plays as that player. To copy them again, use **More** during a game (whoever created the
+game can copy both). Games save after every move. **Load game** lists the ones opened in this
+browser, or every game once the password has been entered.
+
+There are three themes, one for each show: The Next Generation, Deep Space Nine and
+Voyager. Pick one at the top of the Games and Decks pages, or under **More** during a game.
+Each player picks their own. They're in `play/src/themes.css`; `test/themes.test.mjs`
+checks that the text stays readable.
+
+### Put it on Render
+
+It needs a server, so GitHub Pages can't run it. Both services below have free plans.
+
+1. **MongoDB Atlas**: make a free cluster. Under **Database Access**, add a user with a
+   password. Under **Network Access**, allow `0.0.0.0/0`, because Render's free servers have
+   no fixed address. Then **Connect → Drivers**, and copy the connection string with the
+   user's password filled in.
+2. **Render**: **New → Blueprint**, connect GitHub, and pick this repository. It reads
+   `render.yaml` and asks for two values:
+   - `MONGODB_URI`: the connection string.
+   - `GAME_PASSWORD`: the password for creating games. If it's blank, anyone who finds the
+     address can create games, and open and delete everyone else's.
+3. Open the address Render gives you. Each push to `main` updates it.
+
+A free Render server goes to sleep after about 15 minutes without visitors, and the next
+visit takes up to a minute to wake it. Saved games are not affected, but moves made before a
+restart can't be undone.
+
+### Work on the game
+
+```bash
+npm run build:play && npm start    # http://localhost:5280
+```
+
+Settings are read from `.env`; copy `.env.example` to start one. It isn't committed.
+Without `MONGODB_URI`, games and decks are kept as files in `.data`. For live reloading, run
+`npm run dev:server` and `npm run dev:play` together. The rules follow the
+[community rule book](https://stccg1e.fandom.com/wiki/Rule_Book). `test/rules.test.mjs`
+checks them one by one, `test/full-game.test.mjs` plays whole games, and
+`test/sample-game.test.mjs` replays one Decipher published.
+
 ## Work on it
 
 ```bash

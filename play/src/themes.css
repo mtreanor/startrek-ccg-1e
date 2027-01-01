@@ -1,0 +1,78 @@
+/* The three themes, one for each show. Each sets every variable the other stylesheets
+ * use, then adds a few shapes of its own. themes.js lists them and loads their typefaces. */
+
+/* ---- The Next Generation ----
+ * LCARS, the Enterprise-D's screens: flat blocks of orange, periwinkle and lilac with
+ * rounded ends, on pure black, labelled in tall narrow capitals. */
+html[data-theme="tng"] {
+  --font: "Barlow Semi Condensed", "Arial Narrow", sans-serif; --size: 16px;
+  --label: "Antonio", "Arial Narrow", sans-serif; --case: uppercase; --spacing: .05em;
+  --bg: #000000; --panel: #08080e; --raised: #1a1930; --well: #0d0c1a; --float: #07070df7; --strip: #08080ecc;
+  --line: #3a3866; --frame: #9999ff; --track: #cc99cc;
+  --text: #f1edff; --muted: #b9a9dc; --faint: #9184b8; --title: #cc99ff; --on-title: #000000;
+  --you: #ff9900; --on-you: #000000; --them: #99ccff;
+  --good: #7be08c; --ask: #ffe45e; --bad: #ff7070; --alert: #4a0d12; --alert-text: #ffe1e1;
+  --btn: #9999ff; --btn-text: #000000; --btn-line: #9999ff; --head: #cc99cc; --on-head: #000000;
+  --back-1: #37346e; --back-2: #16142f; --back-3: #08070f;
+  --r: 8px; --r-btn: 999px; --r-box: 26px 8px 8px 26px;
+  --stars: radial-gradient(1px 1px at 12% 22%, #fff9 50%, transparent), radial-gradient(1px 1px at 47% 61%, #fff7 50%, transparent), radial-gradient(1.5px 1.5px at 71% 33%, #cdd5ff99 50%, transparent), radial-gradient(1px 1px at 88% 78%, #fff8 50%, transparent), radial-gradient(1px 1px at 29% 84%, #fff6 50%, transparent);
+  --bar: linear-gradient(90deg, #ff9900 0 38%, #000 38% 38.5%, #cc99cc 38.5% 58%, #000 58% 58.5%, #9999ff 58.5% 83%, #000 83% 83.5%, #cc6666 83.5%);
+}
+html[data-theme="tng"] .box { border-width: 0 0 0 16px; border-color: #9999ff; }
+html[data-theme="tng"] .box:nth-of-type(2n) { border-color: #cc99cc; }
+html[data-theme="tng"] .head { padding-bottom: 20px; background: var(--bar) bottom / 100% 10px no-repeat; border-bottom-left-radius: 10px; }
+html[data-theme="tng"] .top { border: 0; padding-bottom: 7px; background: var(--bar) bottom / 100% 6px no-repeat, var(--panel); }
+html[data-theme="tng"] .strip { border-left-width: 16px; border-radius: 26px 0 0 26px; }
+html[data-theme="tng"] .side { border-left: 10px solid #9999ff; border-top-left-radius: 24px; }
+html[data-theme="tng"] .window { border-width: 0 0 0 14px; }
+html[data-theme="tng"] .tabs [aria-selected=true] { background: #cc99ff; color: #000; box-shadow: none; }
+
+/* ---- Deep Space Nine ----
+ * A Cardassian station: plum, oxblood and gunmetal, cut corners and segmented lights,
+ * with the wormhole glowing off to one side. */
+html[data-theme="ds9"] {
+  --font: "Chakra Petch", "Trebuchet MS", sans-serif;
+  --label: "Oxanium", "Trebuchet MS", sans-serif; --case: uppercase; --spacing: .05em;
+  --bg: #0e0a0f; --panel: #1a1418; --raised: #2c2128; --well: #120d11; --float: #1a1418f7; --strip: #1a1418cc;
+  --line: #4a3a43; --frame: #84707b; --track: #7f86a4;
+  --text: #ece7f0; --muted: #aea5b8; --faint: #93899c; --title: #cfa9bd; --on-title: #1c0f16;
+  --you: #e3ac2c; --on-you: #1a1204; --them: #aab2ff;
+  --good: #7ccf9c; --ask: #ebe48a; --bad: #ff8478; --alert: #451d20; --alert-text: #ffe0dc;
+  --btn: #3a2b34; --btn-text: #ece7f0; --btn-line: #84707b; --head: #4d3238; --on-head: #f3e8ec;
+  --back-1: #5a3c46; --back-2: #2c1d24; --back-3: #150d12;
+  --r: 7px; --r-btn: 8px; --r-box: 16px; --corner: bevel;
+  --sky: radial-gradient(700px 420px at 88% 4%, #3f5fa94d 0, #6a4a8a26 45%, transparent 72%), radial-gradient(900px 600px at 0 100%, #4d323840, transparent 70%);
+  --stars: radial-gradient(40% 70% at 84% 24%, #4a74c93d 0, #7a4f9d24 45%, transparent 75%), radial-gradient(1px 1px at 12% 22%, #fff8 50%, transparent), radial-gradient(1px 1px at 47% 61%, #fff6 50%, transparent), radial-gradient(1px 1px at 29% 84%, #fff5 50%, transparent);
+  --bar: repeating-linear-gradient(90deg, #a4aed7 0 46px, transparent 46px 52px, #7f86a4 52px 74px, transparent 74px 80px, #6d424c 80px 112px, transparent 112px 118px);
+}
+html[data-theme="ds9"] .box { background: linear-gradient(#4d323859, transparent 80px), var(--panel); border-color: #6d424c; }
+html[data-theme="ds9"] .head { padding-bottom: 16px; background: var(--bar) bottom / 100% 5px no-repeat; }
+html[data-theme="ds9"] .top { border: 0; padding-bottom: 5px; background: var(--bar) bottom / 100% 4px no-repeat, var(--panel); }
+html[data-theme="ds9"] .strip, html[data-theme="ds9"] .hand { border-top: 2px solid #4d3238; }
+html[data-theme="ds9"] .side { border-left: 3px solid #6d424c; }
+html[data-theme="ds9"] .window { border-top: 3px solid #a4aed7; }
+html[data-theme="ds9"] .phases li { border-radius: 0; clip-path: polygon(8px 0, 100% 0, calc(100% - 8px) 100%, 0 100%); padding-inline: 13px; }
+
+/* ---- Voyager ----
+ * Sleeker and colder: hairlines of teal light on deep blue, wide thin lettering. */
+html[data-theme="voyager"] {
+  --font: "Exo 2", "Segoe UI", sans-serif;
+  --label: "Jura", "Segoe UI", sans-serif; --case: none; --spacing: .06em;
+  --bg: #040a12; --panel: #091421; --raised: #122538; --well: #060f19; --float: #091421f5; --strip: #091421cc;
+  --line: #21405a; --frame: #4a8aa8; --track: #4fd0d6;
+  --text: #e3f0f8; --muted: #97b4c7; --faint: #7896aa; --title: #62dade; --on-title: #021416;
+  --you: #f4d35e; --on-you: #171200; --them: #84bdff;
+  --good: #8be37b; --ask: #ffb545; --bad: #ff7590; --alert: #43141f; --alert-text: #ffe0e4;
+  --btn: #0c1d2d; --btn-text: #e3f0f8; --btn-line: #3c7590; --head: #10303f; --on-head: #a9f1f2;
+  --back-1: #1d5a70; --back-2: #0c2a3b; --back-3: #06131d;
+  --r: 3px; --r-btn: 3px; --r-box: 3px;
+  --sky: radial-gradient(1100px 520px at 20% -8%, #0e5f6a59 0, transparent 68%), radial-gradient(900px 600px at 100% 100%, #17407a47, transparent 70%);
+  --stars: radial-gradient(60% 80% at 22% 40%, #0e6a7233 0, transparent 70%), radial-gradient(50% 70% at 80% 70%, #1d4a8f33 0, transparent 70%), radial-gradient(1px 1px at 12% 22%, #fff9 50%, transparent), radial-gradient(1px 1px at 47% 61%, #fff7 50%, transparent), radial-gradient(1.5px 1.5px at 71% 33%, #bfefff99 50%, transparent), radial-gradient(1px 1px at 88% 78%, #fff8 50%, transparent), radial-gradient(1px 1px at 60% 12%, #fff7 50%, transparent);
+  --bar: linear-gradient(90deg, #62dade, #4a8aa8 30%, #21405a 70%, transparent);
+}
+html[data-theme="voyager"] .box { background: var(--bar) top / 100% 2px no-repeat, var(--panel); }
+html[data-theme="voyager"] .head { padding-bottom: 14px; background: var(--bar) bottom / 100% 2px no-repeat; }
+html[data-theme="voyager"] .top { border: 0; background: var(--bar) bottom / 100% 2px no-repeat, var(--panel); }
+html[data-theme="voyager"] :is(.brand h1, h2) { font-weight: 500; letter-spacing: .12em; }
+html[data-theme="voyager"] .strip { border-left-width: 3px; }
+html[data-theme="voyager"] .window { box-shadow: 0 0 34px #2fb5c42e, 0 18px 50px #000c; }

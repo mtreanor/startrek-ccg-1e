@@ -8,9 +8,10 @@ export const THEMES = {
   dark: { label: 'Dark' },
   tng: { label: 'The Next Generation', font: 'Antonio:wght@400;600;700' },
   ds9: { label: 'Deep Space Nine', font: 'Oxanium:wght@400;600;700' },
+  voyager: { label: 'Voyager', font: 'Jura:wght@400;500;600;700&family=Exo 2:wght@400;600;700' },
 };
 
-const OPTIONS = ['ds9', 'tng', 'dark', 'light'];
+const OPTIONS = ['ds9', 'tng', 'voyager', 'dark', 'light'];
 const STORAGE_KEY = 'stccg-theme';
 
 function storedTheme() {

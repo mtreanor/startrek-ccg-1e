@@ -1,0 +1,17 @@
+# The game server. In Render: New → Blueprint, then pick this repository.
+services:
+  - type: web
+    name: startrek-ccg-play
+    runtime: node
+    plan: free
+    branch: main
+    buildCommand: npm ci --include=dev && npm run build:play
+    startCommand: node server/index.mjs
+    healthCheckPath: /healthz
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: MONGODB_URI     # asked for when the blueprint is set up
+        sync: false
+      - key: GAME_PASSWORD   # asked for too; needed to create a game
+        sync: false

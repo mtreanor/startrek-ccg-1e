@@ -3,3 +3,6 @@ dist
 .cache
 .DS_Store
 .claude
+dist-play
+.data
+.env

@@ -115,6 +115,35 @@ html[data-theme="ds9"] .cards th .sort { color: #e6dce4; }
 html[data-theme="ds9"] .cards th .sort-arrow { color: var(--ds9-lavender); }
 html[data-theme="ds9"] .set-buttons a.active { background: var(--ds9-plum); border-color: var(--ds9-plum); color: #f1e9ec; }
 
+/* ---- Star Trek: Voyager ----
+ * Sleek and cold: hairlines of teal light on deep blue, wide thin lettering. */
+html[data-theme="voyager"] {
+  --font-body: "Exo 2", "Segoe UI", sans-serif;
+  --font-display: "Jura", "Segoe UI", sans-serif;
+  --display-spacing: .12em; --display-weight: 500;
+  --radius: 3px; --radius-sm: 3px; --radius-pill: 3px;
+  --voy-teal: #62dade; --voy-steel: #4a8aa8;
+  --bg: #040a12; --bg-2: #0c1b2a; --panel: #091421; --line: #21405a;
+  --text: #e3f0f8; --muted: #97b4c7; --heading: var(--voy-teal);
+  --accent: var(--voy-teal); --on-accent: #021416; --accent-2: #84bdff;
+  --danger: #ff858f; --danger-bg: #43141f; --danger-text: #ffe0e4;
+  --info-bg: #0d2f38; --info-text: #c8f6f6;
+  --selected: #174a5c; --selected-text: #e3f0f8;
+  --table-bg: #071220cc; --row-line: #13293b; --row-hover: #10253a;
+  --toggle-off: #2a4a60; --knob: #e3f0f8;
+  --shadow: #000000cc; --backdrop: #02070dcc;
+  --glow-1: #0e5f6a59; --glow-2: #17407a47;
+  --r-common: #b5c9d6; --r-uncommon: #84bdff; --r-rare: #f4d35e; --r-mythic: #ffa05c; --r-special: #c3a6ff; --r-land: #8be37b;
+}
+html[data-theme="voyager"] .topbar { padding-bottom: 14px; background: linear-gradient(90deg, var(--voy-teal), var(--voy-steel) 30%, var(--line) 70%, transparent) bottom / 100% 2px no-repeat; }
+html[data-theme="voyager"] .panel,
+html[data-theme="voyager"] .notice { border-top: 2px solid var(--voy-steel); }
+html[data-theme="voyager"] .panel h3 { color: var(--voy-teal); font-family: var(--font-display); letter-spacing: .08em; }
+html[data-theme="voyager"] .cards th { background: #10303f; border-bottom: 1px solid var(--voy-steel); }
+html[data-theme="voyager"] .cards th .sort,
+html[data-theme="voyager"] .cards th .sort-arrow,
+html[data-theme="voyager"] .cards th.col-star { color: #a9f1f2; }
+
 /* ---- The picker ---- */
 .theme-picker { position: relative; }
 .theme-picker summary {
