@@ -1,5 +1,6 @@
 // One test for each rule the table enforces. "never" can't be waived; the rest say
-// `may`, and go through if the player says a card allows it.
+// `may`, and go through if the player says a card allows it. `hard` ones say no known
+// card does, and still go through if the player insists.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { judge } from '../play/shared/rules.js';
@@ -27,6 +28,7 @@ function playing() {
   t.kship = (to = t.at('gault-i2pg', K, 'sp')) => t.put('i-k-c-k-vort-pl', K, to);
   t.mv = (ids, to, more) => ({ t: 'move', ids: [ids].flat(), to, ...more });
   t.never = (seat, action, why) => { assert.equal(t.refused(seat, action, why).may, undefined, 'can’t be waived'); t.refused(seat, { ...action, force: true }, why); };
+  t.hard = (seat, action, why) => { const e = t.refused(seat, action, why); assert.deepEqual([e.may, e.hard], [true, true], `can be overridden: ${e.message}`); };
   t.ask = (seat, action, why) => { const e = t.refused(seat, action, why); assert.equal(e.may, true, `can be waived: ${e.message}`); };
   return t;
 }
@@ -36,25 +38,26 @@ test('people, equipment and ships only go where they could be', () => {
   const man = t.put('kle-eg-pl', K, `on:${t.kpost}`), gun = t.put('klingon-disruptor-pl', K, `on:${t.kpost}`), ship = t.kship();
   const hand = t.put('kurn-pl', K, `hand:${K}`);
   for (const id of [man, hand]) {
-    t.never(K, t.mv(id, t.at('gault-i2pg', K, 'sp')), /can’t be out in space/);
-    t.never(K, t.mv(id, t.at(space, K, 'sp')), /can’t be out in space/);
-    t.never(K, t.mv(id, t.at(space, K, 'pl')), /no planet there/);
-    t.never(K, t.mv(id, `at:${t.loc('gault-i2pg')}`), /Put people on the planet/);
+    t.hard(K, t.mv(id, t.at('gault-i2pg', K, 'sp')), /can’t be out in space/);
+    t.hard(K, t.mv(id, t.at(space, K, 'sp')), /can’t be out in space/);
+    t.hard(K, t.mv(id, t.at(space, K, 'pl')), /no planet there/);
+    t.hard(K, t.mv(id, `at:${t.loc('gault-i2pg')}`), /Put people on the planet/);
     t.never(K, t.mv(id, 'line'), /Only missions/);
   }
-  t.never(K, t.mv(hand, `table:${K}`), /not the table/);
-  t.never(K, t.mv(gun, t.at('gault-i2pg', K, 'sp')), /can’t be out in space/);
-  t.never(K, t.mv(ship, `table:${K}`), /not the table/);
-  t.never(K, t.mv(ship, `on:${man}`), /can’t dock/);
+  t.hard(K, t.mv(hand, `table:${K}`), /not the table/);
+  t.hard(K, t.mv(gun, t.at('gault-i2pg', K, 'sp')), /can’t be out in space/);
+  t.hard(K, t.mv(ship, `table:${K}`), /not the table/);
+  t.hard(K, t.mv(ship, `on:${man}`), /can’t dock/);
   t.ask(K, t.mv(ship, t.at('gault-i2pg', K)), /can’t land/);
-  t.never(K, t.mv(t.put('klingon-outpost-pl', K, `hand:${K}`), t.at('reopen-dig-i2pg', K)), /space facility/);
-  t.never(K, t.mv(man, `on:${gun}`), /can’t be put on/);
-  t.never(K, t.mv(t.loc('gault-i2pg'), t.at(space, K, 'sp')), /./);
+  t.hard(K, t.mv(t.put('klingon-outpost-pl', K, `hand:${K}`), t.at('reopen-dig-i2pg', K)), /space facility/);
+  t.hard(K, t.mv(man, `on:${gun}`), /can’t be put on/);
+  t.never(K, t.mv(t.loc('gault-i2pg'), t.at(space, K, 'sp')), /Move the cards/);
+  t.hard(K, t.mv(t.loc('reopen-dig-i2pg'), t.at(space, K, 'sp')), /out in space/);
 });
 
 test('dilemmas belong under missions, not on the table or in space', () => {
   const t = playing(), d = t.put('archer-pl', K, `hand:${K}`);
-  for (const to of [t.at('gault-i2pg', K, 'sp'), t.at('gault-i2pg', K)]) t.never(K, t.mv(d, to), /can’t/);
+  for (const to of [t.at('gault-i2pg', K, 'sp'), t.at('gault-i2pg', K)]) t.hard(K, t.mv(d, to), /can’t/);
   for (const to of [`table:${K}`, `at:${t.loc('gault-i2pg')}`, `seeds:${t.loc('gault-i2pg')}`]) t.ask(K, t.mv(d, to), /seeded, not played/);
 });
 
@@ -69,7 +72,7 @@ test('seeding: whose turn, which pile, which end', () => {
   while (s.phase === 'doorway') t.act(s.turn, { t: 'pass' });
   const first = s.zones['mis:0'][0];
   t.refused(K, { t: 'move', ids: [s.zones['mis:0'][1]], to: 'line' }, /order they were shuffled/);
-  t.refused(K, { t: 'move', ids: [first], to: `table:${K}`, force: true }, /spaceline/);
+  t.refused(K, { t: 'move', ids: [first], to: `table:${K}` }, /spaceline/);
   t.refused(K, { t: 'move', ids: [t.id('archer-pl', K)], to: 'line', force: true }, /Only missions/);
   t.act(K, { t: 'move', ids: [first], to: 'line' });
   t.act(F, { t: 'move', ids: [s.zones['mis:1'][0]], to: 'line' });
@@ -82,7 +85,7 @@ test('seeding: whose turn, which pile, which end', () => {
   const gault = t.loc('gault-i2pg'), space = t.loc('investigate-shattered-space-pl'), archer = t.id('archer-pl', K);
   const two = s.zones['seed:0'].filter((k) => s.cards[k].c === 'archer-pl');
   const mv = (id, to, more) => ({ t: 'move', ids: [id].flat(), to, ...more });
-  for (const to of [`table:${K}`, `at:${gault}`]) assert.equal(t.refused(K, mv(archer, to), /under a mission/).may, undefined);
+  for (const to of [`table:${K}`, `at:${gault}`]) assert.equal(t.refused(K, mv(archer, to), /under a mission/).hard, true);
   t.refused(K, mv(archer, `sp:${gault}:0`), /out in space/);
   t.refused(K, mv(archer, `seeds:${space}`), /planet dilemma.*space mission/);
   t.refused(K, mv(t.id('null-space-pl', K), `seeds:${gault}`), /space dilemma.*planet mission/);
@@ -109,7 +112,7 @@ test('seeding: whose turn, which pile, which end', () => {
   t.refused(K, mv(post, `table:${K}`), /./);
   t.refused(K, mv(t.id('archer-pl', K, 'seed:'), `seeds:${t.loc('reopen-dig-i2pg')}`), /dilemma phase/);
   t.act(K, mv(post, at('gault-i2pg')));
-  assert.equal(t.refused(F, mv(t.id('federation-outpost-pl', F), at('tarchannen-study-qc').replace(':0', ':1')), /no outposts/i).may, undefined);
+  assert.equal(t.refused(F, mv(t.id('federation-outpost-pl', F), at('tarchannen-study-qc').replace(':0', ':1')), /no outposts/i).hard, true);
   t.act(F, mv(t.id('federation-outpost-pl', F), at('cargo-rendezvous-i2pg').replace(':0', ':1')));
   t.refused(K, mv(posts.find((k) => k !== post), at('reopen-dig-i2pg')), /only one/);
   t.refused(F, mv(t.id('neutral-outpost-au', F), at('homeward-i2pg').replace(':0', ':1')), /./);
@@ -122,6 +125,8 @@ test('one card each turn, before orders, and only on your own turn', () => {
   t.act(K, t.mv(a, post));
   t.ask(K, t.mv(b, post), /only one card each turn/);
   t.act(K, t.mv(kevin, 'stage')); // interrupts don’t count
+  t.refused(K, { t: 'endTurn' }, /Finish with Kevin Uxbridge/);
+  t.act(K, { t: 'byHand' });
   t.refused(K, { t: 'endTurn' }, /middle of the table/);
   t.act(K, t.mv(kevin, `discard:${K}`));
   assert.equal(s.plays, 1);
@@ -171,8 +176,8 @@ test('events go where their text says', () => {
   const t = playing(), { s } = t, ship = t.kship(), gault = t.loc('gault-i2pg'), man = t.put('kurn-pl', K, `on:${t.kpost}`);
   const hand = (c) => { s.plays = 0; s.others = 0; return t.put(c, K, `hand:${K}`); };
   const fire = hand('plasma-fire-pl');
-  t.ask(K, t.mv(fire, `table:${K}`), /on any ship/i);
-  t.ask(K, t.mv(fire, `at:${gault}`), /on any ship/i);
+  t.ask(K, t.mv(fire, `table:${K}`), /on a ship/i);
+  t.ask(K, t.mv(fire, `at:${gault}`), /on a ship/i);
   t.act(K, t.mv(fire, `on:${ship}`));
   const air = hand('atmospheric-ionization-pl');
   t.ask(K, t.mv(air, `at:${t.loc('explore-black-cluster-pl')}`), /played on a planet/);
@@ -254,7 +259,7 @@ test('cards in play aren’t thrown away without a reason', () => {
 test('who can attempt a mission', () => {
   const t = playing(), { s } = t, go = (grp) => ({ t: 'attempt', grp });
   const ship = t.kship(), man = t.put('kle-eg-pl', K, `on:${ship}`), gault = t.at('gault-i2pg', K), space = 'explore-black-cluster-pl';
-  t.never(K, go(`on:${ship}`), /planet mission/);
+  t.hard(K, go(`on:${ship}`), /planet mission/);
   t.never(K, go(`on:${t.kpost}`), /not an outpost/);
   t.never(K, go(gault), /nobody there/i);
   t.act(K, t.mv(man, gault));
@@ -281,7 +286,7 @@ test('an attempt goes card by card until it’s done', () => {
   const a = t.put('kle-eg-pl', K, grp), b = t.put('batrell-pl', K, grp);
   const art = t.put('tox-uthat-pl', F, `seeds:${m}`), good = t.put('archer-pl', F, `seeds:${m}`), bad = t.put('null-space-pl', K, `seeds:${m}`);
   t.act(K, { t: 'attempt', grp });
-  t.never(K, { t: 'solve' }, /still cards to face/);
+  t.hard(K, { t: 'solve' }, /still cards to face/);
   t.ask(K, { t: 'endAttempt' }, /can’t be given up/);
   t.ask(K, t.mv(a, `on:${t.kpost}`), /mission attempt first/);
   t.refused(F, { t: 'reveal' }, /opponent/);
@@ -390,4 +395,37 @@ test('a refusal never says what a hidden card is', () => {
   // The browser works out the same answer from what it's been sent.
   const man = t.put('kle-eg-pl', K, `on:${t.kpost}`), to = t.at('gault-i2pg', K, 'sp');
   assert.deepEqual(judge(view(t.s, K), K, [man], to, catalog), judge(t.s, K, [man], to, catalog));
+});
+
+test('basic rules can be overridden, and both players are told', () => {
+  const t = playing(), { s } = t, space = 'explore-black-cluster-pl', gault = t.loc('gault-i2pg');
+  const over = (id, to, seat = K) => { t.hard(seat, t.mv(id, to), /./); t.act(seat, t.mv(id, to, { force: true })); assert.equal(s.cards[id].z, to); for (const x of [K, F]) assert.match(view(s, x).log.findLast((l) => l.warn).warn[0], /^Overrode a rule/); };
+  const man = t.put('kle-eg-pl', K, `on:${t.kpost}`), gun = t.put('klingon-disruptor-pl', K, `on:${t.kpost}`), ship = t.kship();
+  over(man, t.at('gault-i2pg', K, 'sp'));
+  t.act(K, t.mv(man, `on:${t.kpost}`)); // and back again, as usual
+  over(gun, t.at('gault-i2pg', K, 'sp'));
+  over(ship, `on:${man}`);
+  over(ship, `table:${K}`);
+  over(t.put('kurn-pl', K, `hand:${K}`), t.at(space, K));
+  over(t.loc('reopen-dig-i2pg'), `seeds:${gault}`);
+  t.refused(K, t.mv(gault, `at:${gault}`, { force: true }), /on itself/);
+  t.refused(K, t.mv(gun, 'line', { force: true }), /Only missions/);
+  // An interrupt, put on a person.
+  over(t.put('kevin-uxbridge-pl', K, `hand:${K}`), `on:${man}`);
+});
+
+test('overriding the order of seeding keeps the game going, and isn’t a secret', () => {
+  const t = fresh(), { s } = t, mv = (ids, to) => ({ t: 'move', ids: [ids].flat(), to, force: true });
+  while (s.phase === 'doorway') t.act(s.turn, { t: 'pass' });
+  t.act(K, mv(s.zones['mis:0'][1], 'line'));
+  t.act(K, mv(s.zones['mis:0'][0], 'line')); // out of turn
+  assert.match(s.log.at(-1).warn[0], /Overrode a rule.*opponent’s turn/);
+  t.act(F, mv([...s.zones['mis:1']], 'line'));
+  while (s.phase === 'mission') t.act(s.turn, { t: 'move', ids: [s.zones[`mis:${s.turn}`][0]], to: 'line', index: 0 });
+  assert.equal(s.phase, 'dilemma');
+  const gault = t.loc('gault-i2pg'), two = s.zones['seed:0'].filter((k) => s.cards[k].c === 'archer-pl');
+  t.act(K, mv(two, `seeds:${gault}`));
+  assert.deepEqual(view(s, F).log.at(-1).warn, ['Overrode a rule.'], 'told, but not what the cards are');
+  assert.doesNotMatch(JSON.stringify(view(s, F).log.at(-1)), /Archer/);
+  while (s.phase !== 'play') t.act(s.turn, { t: 'pass' });
 });

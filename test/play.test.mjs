@@ -119,7 +119,7 @@ test('a turn: report, fly, attempt, solve, draw', () => {
   assert.equal(s.log.at(-1).warn, undefined);
   assert.throws(() => act(s, seat, { t: 'move', ids: ids.slice(0, 4), to: `on:${post}` }, e), (err) => err.may && /only one card each turn/.test(err.message));
   act(s, seat, { t: 'move', ids: ids.slice(0, 4), to: `on:${post}`, force: true }, e);
-  assert.match(s.log.at(-1).warn[0], /Said a card allows it/);
+  assert.match(s.log.at(-1).warn[0], /Overrode a rule/);
   act(s, seat, { t: 'move', ids: ids.slice(0, 4), to: `on:${ship}` }, e);
   const loc = s.cards[post].z.split(':')[1];
   act(s, seat, { t: 'move', ids: [ship], to: `sp:${loc}:${seat}` }, e);

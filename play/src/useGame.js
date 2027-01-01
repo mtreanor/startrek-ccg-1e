@@ -19,7 +19,7 @@ export function useGame(code, seat, { onPoint, onRefused }) {
         heard = Date.now();
         const m = JSON.parse(data);
         if (m.t === 'state') { tries = 0; setOnline(true); as.current = m.view.me; setGame(m); }
-        else if (m.t === 'no') setNotice({ text: m.message, may: m.may, at: Date.now() });
+        else if (m.t === 'no') setNotice({ text: m.message, may: m.may, hard: m.hard, at: Date.now() });
         else if (m.t === 'point') handlers.current.onPoint?.(m);
         else if (m.t === 'refused' || m.t === 'gone') { closed = true; handlers.current.onRefused?.(m.t); }
       };

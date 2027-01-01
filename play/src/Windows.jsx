@@ -1,11 +1,15 @@
 import { useRef, useState } from 'react';
-import { num, teamOf } from '../shared/catalog.js';
+import { num } from '../shared/catalog.js';
+import { missionPoints } from '../shared/guide.js';
+import { idle, liveTeam } from '../shared/live.js';
 import { groupIds } from '../shared/engine.js';
 import { unseedable } from '../shared/rules.js';
 import { zone } from '../shared/zones.js';
 import { Card, useTable } from './Card.jsx';
 import { CardWords } from './bits.jsx';
 import { Requires } from './Side.jsx';
+import { GuideSteps } from './Guide.jsx';
+import { StatusForm } from './Status.jsx';
 
 // A panel over the table that can be dragged out of the way by its title.
 function Window({ title, onClose, children, className = '' }) {
@@ -24,13 +28,28 @@ function Window({ title, onClose, children, className = '' }) {
   );
 }
 
+// Working through a card that isn't part of a mission attempt.
+export function GuideWindow() {
+  const { v, def, seats } = useTable();
+  const g = v.guide, c = def(g.id);
+  return (
+    <Window title={`${c?.name || 'A card'}`} className="guided">
+      <div className="facing"><Card id={g.id} plain />{c && <CardWords card={c} />}</div>
+      {!v.solo && <p className="hint">{seats[g.seat]}’s card to work through.</p>}
+      <GuideSteps />
+    </Window>
+  );
+}
+
+export function StatusWindow({ ids, onClose }) { return <Window title="Add a status" onClose={onClose} className="marking"><StatusForm ids={ids} onClose={onClose} /></Window>; }
+
 export function AttemptWindow() {
-  const { v, me, def, act, seats, setOpen } = useTable();
+  const { v, me, def, act, seats, setOpen, catalog } = useTable();
   const at = v.attempt, mission = def(at.loc), mine = at.seat === me || v.solo;
   const seeds = v.zones[`seeds:${at.loc}`] || [], left = seeds.filter((id) => !v.cards[id].up).length, found = seeds.length - left;
   const cur = at.cur && def(at.cur), wrong = at.cur && v.cards[at.cur].wrong, points = cur ? num(cur.points) : 0;
-  const team = teamOf(groupIds(v, at.grp).filter((id) => def(id) && v.cards[id].up && !v.cards[id].stop).map(def));
-  const worth = num(mission.points);
+  const team = liveTeam(v, catalog, groupIds(v, at.grp).filter((id) => def(id) && v.cards[id].up && !idle(v.cards[id])));
+  const worth = missionPoints(v, catalog, at.loc, at.grp, at.seat) || 0, guided = v.guide && v.guide.id === at.cur;
   const does = (how, more) => act({ t: 'resolve', how, ...more });
   return (
     <Window title={`Attempting ${mission.name}`} className="attempt">
@@ -38,8 +57,9 @@ export function AttemptWindow() {
       {cur ? (
         <>
           <div className="facing"><Card id={at.cur} /><CardWords card={cur} /></div>
-          {mine ? (
+          {guided ? <GuideSteps /> : mine ? (
             <div className="does">
+              {!wrong && <button onClick={() => act({ t: 'guideMe', id: at.cur })}>Work it out for me</button>}
               {wrong && <button className="go" onClick={() => does('out')}>Mis-seeded: put it out of play</button>}
               <button className={wrong ? '' : 'go'} onClick={() => does('done')}>{points > 0 ? `Overcome: discard, +${points}` : 'Resolved: discard and carry on'}</button>
               {points > 0 && <button onClick={() => does('done', { points: false })}>Discard, no points</button>}
@@ -47,7 +67,7 @@ export function AttemptWindow() {
               <button onClick={() => does('stop')}>Discard it, team stopped</button>
             </div>
           ) : <p className="hint">{seats[at.seat]} is dealing with this.</p>}
-          <p className="hint">If it goes on a card or a mission, drag it there. Killed personnel go to the discard pile: drag them, or right-click.</p>
+          {!guided && <p className="hint">If it goes on a card or a mission, drag it there. Killed personnel go to the discard pile: drag them, or right-click.</p>}
         </>
       ) : (
         <>
@@ -56,7 +76,7 @@ export function AttemptWindow() {
           {mine && (
             <div className="does">
               {left > 0 && <button className="go" onClick={() => act({ t: 'reveal' })}>Face the next card</button>}
-              {!left && <button className="go" onClick={() => { let p = worth; if (mission.points === 'X' || !worth) { const a = window.prompt('How many points is it worth?', '0'); if (a === null || !Number.isFinite(Number(a))) return; p = Number(a); } act({ t: 'solve', points: p }); }}>Solve it{worth ? `: +${worth}` : ''}</button>}
+              {!left && <button className="go" onClick={() => { let p = worth; if (!worth) { const a = window.prompt('How many points is it worth?', '0'); if (a === null || !Number.isFinite(Number(a))) return; p = Number(a); } act({ t: 'solve', points: p }); }}>Solve it{worth ? `: +${worth}` : ''}</button>}
               {(!left || !team.count) && <button onClick={() => act({ t: 'endAttempt', stop: false })}>{team.count ? 'Don’t solve it. They can carry on' : 'End the attempt'}</button>}
               {left > 0 && team.count > 0 && <p className="hint">Once begun, an attempt goes on until everything here has been faced or the team is stopped.</p>}
             </div>
@@ -70,10 +90,10 @@ export function AttemptWindow() {
 // Cards being played or shown right now, in front of both players.
 export function StageWindow() {
   const { v, act, me } = useTable();
-  const ids = v.zones.stage.filter((id) => id !== v.attempt?.cur);
+  const ids = v.zones.stage.filter((id) => id !== v.attempt?.cur && id !== v.guide?.id);
   return (
     <div className={`stage ${ids.length ? '' : 'bare'}`} data-drop="z:stage" data-label="Play an interrupt or doorway here">
-      {ids.map((id) => <div key={id} className="played"><Card id={id} /><button onClick={() => act({ t: 'move', ids: [id], to: `discard:${v.cards[id].o}` })}>Discard</button>{v.cards[id].o === me && <button onClick={() => act({ t: 'move', ids: [id], to: `table:${me}` })}>Keep on table</button>}</div>)}
+      {ids.map((id) => <div key={id} className="played"><Card id={id} />{!v.guide && <button onClick={() => act({ t: 'guideMe', id })}>Work it out for me</button>}<button onClick={() => act({ t: 'move', ids: [id], to: `discard:${v.cards[id].o}` })}>Discard</button>{v.cards[id].o === me && <button onClick={() => act({ t: 'move', ids: [id], to: `table:${me}` })}>Keep on table</button>}</div>)}
       {ids.length > 1 && <button onClick={() => act({ t: 'move', ids, to: `discard:${me}` })}>Discard all</button>}
     </div>
   );
@@ -118,13 +138,13 @@ export function BattleWindow() {
         {shot(b, 'a')}
         {b.back && shot(b.back, 'b')}
         {b.back === undefined && (mine ? <div className="does">{b.ids.map((id) => <button key={id} className="go" onClick={() => act({ t: 'fireBack', target: id })}>Return fire on {def(id)?.name}</button>)}<button onClick={() => act({ t: 'fireBack' })}>Hold fire</button></div> : <p>Waiting for {seats[foe]} to return fire or not.</p>)}
-        <p className="hint">Printed numbers only. Change a result if another card affects it. Everyone involved is stopped afterwards.</p>
+        <p className="hint">These count equipment, events and statuses. Change a result if a card says so. Everyone involved is stopped afterwards.</p>
         {b.back !== undefined && <div className="does"><button className="go" onClick={() => act({ t: 'battleEnd' })}>Finish the battle</button></div>}
       </Window>
     );
   }
   const total = (side, r, s) => b.rows.reduce((t, row) => t + (row[side] && !row[r] ? row[s] : 0), 0);
-  const A = total('a', 'ra', 's'), B = total('b', 'rb', 'r');
+  const A = total('a', 'ra', 's') + (b.plus?.[b.seat] || 0), B = total('b', 'rb', 'r') + (b.plus?.[1 - b.seat] || 0);
   const Side = ({ row, i, side }) => {
     const id = row[side], r = side === 'a' ? 'ra' : 'rb';
     if (!id) return <span className="nobody">no opponent</span>;

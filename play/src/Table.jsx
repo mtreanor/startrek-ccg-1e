@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { PHASES, PHASE_NAMES } from '../shared/engine.js';
 import { isGear, judge, judgeBattle, rangeLeft, spanBetween, spots, unseedable, wormholes } from '../shared/rules.js';
+import { spec } from '../shared/cards/index.js';
+import { targets } from '../shared/guide.js';
 import { isPile, placeOf, zone } from '../shared/zones.js';
 import { Board, Hand, Strip } from './Board.jsx';
 import Side from './Side.jsx';
 import { CardImage, GameContext } from './Card.jsx';
-import { AttemptWindow, BattleWindow, PileWindow, StageWindow } from './Windows.jsx';
+import { AttemptWindow, BattleWindow, GuideWindow, PileWindow, StageWindow, StatusWindow } from './Windows.jsx';
 import { Flip } from './Flip.jsx';
 import { Peek, usePeek } from './Peek.jsx';
 import { acting } from './turn.js';
@@ -14,8 +16,8 @@ import { gameLink, go } from './api.jsx';
 import { useGame } from './useGame.js';
 
 const still = { current: null };
-// Seeding a card where it doesn't belong is a fair bluff.
-const bluff = (a) => String(a.to).startsWith('seeds:');
+// Seeding a card where it doesn't belong is a fair bluff; breaking the order of play isn't.
+const bluff = (n) => !n.hard && String(n.may.to).startsWith('seeds:');
 
 export default function Table({ code, seat, catalog, onRefused }) {
   const [pointed, setPointed] = useState(null);
@@ -30,6 +32,7 @@ export default function Table({ code, seat, catalog, onRefused }) {
   const [drag, setDrag] = useState(null);    // { ids }
   const [menu, setMenu] = useState(null);
   const [pile, setPile] = useState(null);    // the pile window's zone
+  const [marking, setMarking] = useState(null); // cards being given a status
   const [zoom, setZoom] = useState(1);
   const [big, setBig] = useState(null);
   const root = useRef(null), ghost = useRef(null);
@@ -63,6 +66,7 @@ export default function Table({ code, seat, catalog, onRefused }) {
   const peek = usePeek(root, Boolean(v) && v.phase !== 'lobby');
   const peekZone = useMemo(() => peek && v?.cards[peek.id]?.z, [peek]); // eslint-disable-line -- if the card then moves away, its picture goes too
 
+  const aims = useRef({}); // what the interrupt being dragged can be played on
   // ---- Where a card goes when it's dropped on something ----
   const dropOn = useCallback((ids, drop) => {
     if (!v || !ids.length) return null;
@@ -70,6 +74,17 @@ export default function Table({ code, seat, catalog, onRefused }) {
     // A seeded card dragged back to the cards you seed from.
     const pileAt = drop.startsWith('z:') ? drop.slice(2) : v.cards[drop.slice(5)]?.z;
     if (v.phase !== 'play' && ids.length === 1 && !isPile(v.cards[ids[0]].z) && pileAt && isPile(pileAt) && zone(pileAt).seat === me) return { t: 'unseed', id: ids[0] };
+    // Interrupts are played in the middle of the table. Dropping one on something it can be
+    // played on does that, with the choice already made.
+    if (v.phase === 'play' && ids.length === 1 && ['Interrupt', 'Doorway'].includes(type) && isPile(v.cards[ids[0]].z) && spec(first)) {
+      const p = drop.startsWith('z:') ? zone(drop.slice(2)) : null, id = drop.startsWith('loc:') ? drop.slice(4) : drop.startsWith('card:') ? drop.slice(5) : p && ['sp', 'pl', 'at'].includes(p.kind) ? p.loc : p?.kind === 'on' ? p.id : null;
+      if (id && v.cards[id] && !isPile(v.cards[id].z)) {
+        if (v.cards[id].z === 'stage') return { t: 'move', ids, to: 'stage' };
+        if (aims.current.v !== v || aims.current.id !== ids[0]) aims.current = { v, id: ids[0], list: targets(v, catalog, me, ids[0]) };
+        if (aims.current.list?.includes(id)) return { t: 'move', ids, to: 'stage', at: id };
+        if (type === 'Interrupt') return { t: 'move', ids, to: v.cards[id].z === 'line' ? `at:${id}` : `on:${id}` };
+      }
+    }
     if (drop.startsWith('z:')) {
       let to = drop.slice(2);
       const z = zone(to);
@@ -98,7 +113,7 @@ export default function Table({ code, seat, catalog, onRefused }) {
     if (['Ship', 'Facility', 'Site'].includes(host?.type)) return { t: 'move', ids, to: `on:${id}` };
     if (['Event', 'Interrupt', 'Dilemma', 'Artifact', 'Objective', 'Incident', 'Q card'].includes(type) && host) return { t: 'move', ids, to: `on:${id}` };
     return { t: 'move', ids, to: at.z };
-  }, [v, def, me]);
+  }, [v, def, me, catalog]);
 
   const drop = useCallback((ids, target) => {
     const action = dropOn(ids, target);
@@ -127,6 +142,7 @@ export default function Table({ code, seat, catalog, onRefused }) {
   const play = useCallback((id) => {
     const c = def(id);
     if (!c) return;
+    setAim(null);
     if (v.phase === 'mission') { act({ t: 'move', ids: [id], to: 'line', index: -1 }); return; }
     if (v.phase === 'doorway') { act({ t: 'move', ids: [id], to: `table:${me}` }); return; }
     if (v.phase !== 'play') { startAim([id], `Choose where to seed ${c.name}`); return; }
@@ -138,6 +154,10 @@ export default function Table({ code, seat, catalog, onRefused }) {
       startAim([id], `Choose where ${c.name} reports`);
       return;
     }
+    const s = spec(c);
+    if (s && !s.on && c.type === 'Event') { act({ t: 'move', ids: [id], to: spots(c) ? `table:${me}` : 'stage' }); return; }
+    if (s?.play && !s.on && c.type === 'Artifact') { act({ t: 'move', ids: [id], to: 'stage' }); return; }
+    if (s?.on) { startAim([id], `Play ${c.name} on ${s.onText}`); return; }
     const where = spots(c);
     if (c.type === 'Event' && (!where || where.table)) { act({ t: 'move', ids: [id], to: where ? `table:${me}` : 'stage' }); return; }
     startAim([id], `Choose where to play ${c.name}`);
@@ -174,7 +194,7 @@ export default function Table({ code, seat, catalog, onRefused }) {
       for (const r of [0, 10, 24]) for (const [a, b] of r ? [[-r, 0], [r, 0], [0, -r], [0, r]] : [[0, 0]]) { const d = exactly(x + a, y + b, ids); if (d) return d; }
       return null;
     };
-    const mark = (d) => { if (over === d) return; over?.classList.remove('over'); over = d; over?.classList.add('over'); if (ghost.current) { const r = d && press ? live.current.verdict(press.ids, d.dataset.drop) : null; ghost.current.dataset.why = r ? [...r.never, ...r.rule][0] || '' : ''; } };
+    const mark = (d) => { if (over === d) return; over?.classList.remove('over'); over = d; over?.classList.add('over'); if (ghost.current) { const r = d && press ? live.current.verdict(press.ids, d.dataset.drop) : null; ghost.current.dataset.why = r ? [...r.never, ...(r.hard || []), ...r.rule][0] || '' : ''; } };
     const finish = () => {
       clearTimeout(press?.held);
       mark(null); cancelAnimationFrame(scroll); scroll = 0;
@@ -274,7 +294,7 @@ export default function Table({ code, seat, catalog, onRefused }) {
     const ids = drag?.ids || aim?.ids, el = root.current;
     if (!ids || !el) return undefined;
     const marked = [...el.querySelectorAll('[data-drop]')];
-    for (const d of marked) { const r = verdict(ids, d.dataset.drop, drag ? undefined : aim?.then); if (r) d.dataset.can = r.never.length ? 'no' : r.rule.length ? 'ask' : 'yes'; }
+    for (const d of marked) { const r = verdict(ids, d.dataset.drop, drag ? undefined : aim?.then); if (r) d.dataset.can = r.never.length ? 'no' : r.hard?.length || r.rule.length ? 'ask' : 'yes'; }
     return () => { for (const d of marked) delete d.dataset.can; };
   }, [drag, aim, verdict]);
 
@@ -287,7 +307,7 @@ export default function Table({ code, seat, catalog, onRefused }) {
   }, [drag, aim, v, def, catalog, me]);
 
   const context = useMemo(() => v && ({
-    v, me, them: 1 - me, catalog, def, act, send, sel, setSel, open, setOpen, setPile, setMenu, setHover, setBig, startAim, aim, drop, play, trips, pointed, here: game.here,
+    v, me, them: 1 - me, catalog, def, act, send, sel, setSel, open, setOpen, setPile, setMenu, setHover, setBig, startAim, aim, drop, play, trips, pointed, setMarking, here: game.here,
     seats: v.seats.map((s, i) => s?.name || (i === me ? 'You' : 'Opponent')),
   }), [v, me, catalog, def, act, send, sel, open, startAim, aim, drop, play, trips, pointed, game]);
 
@@ -309,12 +329,14 @@ export default function Table({ code, seat, catalog, onRefused }) {
           {peek && peekZone && v.cards[peek.id]?.z === peekZone && !drag && !aim && !menu && !big && <Peek card={def(peek.id)} at={peek.at} />}
           {(mover === me || (v.solo && mover !== null)) && <p key={mover} className={`flash ${mover === me ? 'mine' : 'theirs'}`} aria-hidden="true">{turnWords(v, context.seats)}</p>}
           {(v.attempt) && <AttemptWindow />}
+          {v.guide && v.guide.id !== v.attempt?.cur && <GuideWindow />}
+          {marking && <StatusWindow ids={marking} onClose={() => setMarking(null)} />}
           {v.battle && <BattleWindow />}
           <StageWindow />
           {pile && <PileWindow z={pile} onClose={() => { if (v.look) act({ t: 'unlook' }); setPile(null); }} />}
           {aim && <div className="banner aim">{aim.label}<button onClick={() => setAim(null)}>Cancel</button></div>}
           {v.hold !== null && <div className="banner hold">{v.hold === me ? 'You asked for a moment to respond' : `${context.seats[v.hold]} wants to respond. Wait a moment.`}{(v.hold === me || v.solo) && <button onClick={() => act({ t: 'hold' })}>Go ahead</button>}</div>}
-          {notice && <div className="banner no" role="alert"><span>{notice.text}</span>{notice.may && <button onClick={() => { clearNotice(); act({ ...notice.may, force: true }); }} title={bluff(notice.may) ? 'Only you will know' : 'Does it anyway. The log tells both players.'}>{bluff(notice.may) ? 'Bluff: seed it anyway' : notice.may.t === 'finish' ? 'We both agree' : 'A card allows it'}</button>}<button aria-label="Dismiss" onClick={clearNotice}>✕</button></div>}
+          {notice && <div className="banner no" role="alert"><span>{notice.text}{notice.may && bluff(notice) && ' You can bluff: only you will know.'}</span>{notice.may && <button onClick={() => { clearNotice(); act({ ...notice.may, force: true }); }}>Do it anyway</button>}<button aria-label="Dismiss" onClick={clearNotice}>✕</button></div>}
           {items && <Menu {...menu} items={items} onClose={() => setMenu(null)} />}
           {drag && <div className="ghost" ref={ghost}>{drag.ids.slice(0, 5).map((id, i) => <div key={id} style={{ '--i': i }}><CardImage card={def(id)} /></div>)}{drag.ids.length > 1 && <b>{drag.ids.length}</b>}</div>}
           {big && def(big) && <div className="big" onClick={() => setBig(null)}><CardImage card={def(big)} /></div>}
@@ -341,7 +363,7 @@ function Menu({ x, y, items, onClose }) {
   );
 }
 
-const turnWords = (v, names) => { const who = acting(v); return who === null ? 'Game over' : v.phase === 'play' && who !== v.turn ? (who === v.me && !v.solo ? 'Fire back?' : `${names[who]}: fire back?`) : who === v.me && !v.solo ? 'Your turn' : `${names[who]}’s turn`; };
+const turnWords = (v, names) => { const who = acting(v); return who === null ? 'Game over' : v.guide?.q ? (who === v.me && !v.solo ? 'Your choice' : `${names[who]} chooses`) : v.phase === 'play' && who !== v.turn && !v.guide ? (who === v.me && !v.solo ? 'Fire back?' : `${names[who]}: fire back?`) : who === v.me && !v.solo ? 'Your turn' : `${names[who]}’s turn`; };
 
 // ---- The bar along the top: where the game is, and what to do next ----
 function guide(v, names) {
@@ -357,6 +379,7 @@ function guide(v, names) {
     case 'over': return { text: 'The game is over.' };
     default:
   }
+  if (v.guide) { const who = acting(v), you = who === me && !v.solo; return { text: v.guide.q ? `${you ? 'You have' : `${names[who]} has`} something to choose.` : `${you ? 'Check what the card does, then go ahead.' : `${names[who]} is working through a card.`}` }; }
   if (v.battle?.kind === 'ship' && v.battle.back === undefined) return { text: `${acting(v) === me && !v.solo ? 'You decide' : `${names[acting(v)]} decides`} whether to return fire.` };
   if (!mine) return { text: v.attempt ? `${them} is attempting a mission.` : `${them} is ${v.step === 'play' ? 'playing a card' : 'giving orders'}.` };
   if (v.attempt) return { text: 'Face each card under the mission, then solve it.' };
@@ -416,7 +439,7 @@ function GameOver({ v, names }) {
   return (
     <div className="finale"><div className="box">
       <h2>{v.winner === null ? 'It’s a draw' : `${names[v.winner]} wins`}</h2>
-      <p className="final">{names[0]} {v.score[0]} · {names[1]} {v.score[1]}</p>
+      <p className="final">{names[0]} {v.score[0] + (v.extra?.[0] || 0)} · {names[1]} {v.score[1] + (v.extra?.[1] || 0)}</p>
       <div className="does"><button className="go" onClick={() => go('/')}>Back to games</button><button onClick={() => setHidden(true)}>Look at the table</button></div>
     </div></div>
   );

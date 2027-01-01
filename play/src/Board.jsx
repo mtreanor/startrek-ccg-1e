@@ -43,13 +43,15 @@ export function Board({ zoom }) {
 }
 
 function Location({ loc, me }) {
-  const { v, def, trips, catalog, open, setPile } = useTable();
+  const { v, def, trips, catalog, open, setPile, aim } = useTable();
   const m = def(loc), card = v.cards[loc];
   const planet = m.marks.some((x) => x.includes('Planet'));
   const seeds = v.zones[`seeds:${loc}`] || [], here = v.attempt?.loc === loc, trip = trips?.[loc];
+  // A space mission has no planet, but a player can insist; then it shows, and “Move to…” offers it.
+  const ground = (seat) => planet || v.zones[`pl:${loc}:${seat}`]?.length > 0 || (v.phase === 'play' && aim && !aim.then && aim.ids.every((id) => ['Personnel', 'Equipment', 'Facility'].includes(def(id)?.type)));
   const side = (seat) => [
     <Zone key="sp" z={`sp:${loc}:${seat}`} label={planet ? 'Orbit' : 'Space'} className="sp" />,
-    planet && <Zone key="pl" z={`pl:${loc}:${seat}`} label="Planet" className="pl" />,
+    ground(seat) && <Zone key="pl" z={`pl:${loc}:${seat}`} label="Planet" className="pl" />,
   ];
   return (
     <section className={`loc ${here ? 'attempting' : ''} ${open === `loc:${loc}` ? 'open' : ''} ${card.solved !== undefined ? 'solved' : ''}`} aria-label={m.name} data-drop={`loc:${loc}`}>
@@ -88,7 +90,7 @@ export function Strip({ seat }) {
     <section className={`strip ${mine ? 'mine' : 'theirs'} ${acting(v) === seat ? 'turn' : ''}`} aria-label={`${seats[seat]}’s table`}>
       <div className="who">
         <b>{seats[seat]}{!here[seat] && <small> away</small>}</b>
-        <button className="points" title="Change the score" onClick={(e) => setMenu({ x: e.clientX, y: e.clientY, pile: `score:${seat}` })}>{v.score[seat]}<small> pts</small></button>
+        <button className="points" title="Change the score" onClick={(e) => setMenu({ x: e.clientX, y: e.clientY, pile: `score:${seat}` })}>{v.score[seat] + (v.extra?.[seat] || 0)}<small> pts</small></button>
       </div>
       {!mine && <button className="fan" data-pile={`hand:${seat}`} title={`${hand} cards in hand`} onClick={(e) => setMenu({ x: e.clientX, y: e.clientY, pile: `hand:${seat}` })}>{Array.from({ length: Math.min(hand, 10) }, (_, i) => <i key={i} />)}<span>Hand <b>{hand}</b></span></button>}
       <Zone z={`table:${seat}`} label={mine ? 'Your table: events and doorways' : `${seats[seat]}’s table`} className="table-zone" />

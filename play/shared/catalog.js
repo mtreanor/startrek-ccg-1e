@@ -31,6 +31,7 @@ export const isSkill = (s) => KNOWN.has(skillKey(s));
 
 // "• Physics x2" -> [Physics, 2]. Special skills in sentences aren't counted.
 export function skillsOf(card) {
+  if (card.skillMap) return card.skillMap; // worked out already, with whatever is affecting them
   const out = new Map();
   const add = (name, n) => out.set(name, (out.get(name) || 0) + n);
   if (card.type !== 'Personnel') return out;
@@ -49,7 +50,7 @@ export function skillsOf(card) {
   return out;
 }
 
-// What a group of cards has between them, as printed (no equipment or event effects).
+// What a group of cards has between them. Pass them through live() first to count what affects them.
 export function teamOf(cards) {
   const people = cards.filter((c) => c.type === 'Personnel');
   const skills = new Map();

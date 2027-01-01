@@ -2,8 +2,13 @@
 // the old one. It keeps the rules and the bookkeeping of a real table (whose turn,
 // where cards are, RANGE used, points) and leaves what the cards say to the players.
 // A rule some card could lift is refused with `may` set; the same action with
-// `force` goes through, and the log says so.
+// `force` goes through, and the log says so. `hard` marks one no known card lifts.
 import { num } from './catalog.js';
+import { spec } from './cards/index.js';
+import { cloaks, skill } from './cards/facts.js';
+import { addFx, begin, carryOut, clock, dropFx, fallen, pump, ticking } from './carryout.js';
+import { bonusPoints, evaluate, missionPoints } from './guide.js';
+import { STATUSES, fxOf, fxWords, gone, hasFx, idle, live } from './live.js';
 import { canFire, goal, isResponse, judge, judgeAttempt, judgeBattle, judgeEnd, judgeReveal, judgeSolve, misseed, rangeLeft, spanBetween, spanOf, unseedable, wormholes } from './rules.js';
 import { exists, inside, isPile, isSecret, placeOf, under, zone } from './zones.js';
 
@@ -14,11 +19,13 @@ const other = (seat) => 1 - seat;
 const fail = (message) => { throw new Error(message); };
 
 // Stops a move that breaks the rules. Returns what the log should say if it was forced.
-function gate(a, { never = [], rule = [] }) {
+const OVERRODE = 'Overrode a rule.';
+function gate(a, { never = [], hard = [], rule = [] }) {
   if (never.length) fail(never.join(' '));
-  if (!rule.length) return undefined;
-  if (!a.force) throw Object.assign(new Error(rule.join(' ')), { may: true });
-  return [`Said a card allows it. ${rule.join(' ')}`];
+  const why = [...hard, ...rule].join(' ');
+  if (!why) return undefined;
+  if (!a.force) throw Object.assign(new Error(why), { may: true, ...(hard.length && { hard: true }) });
+  return [`${OVERRODE} ${why}`];
 }
 // For things only a card can make happen: fine while one is being carried out.
 const byCard = (state, a, why) => gate(a, { rule: (state.zones.stage || []).length ? [] : [why] });
@@ -119,15 +126,17 @@ function seeded(state, seat) {
 
 // ---- Seeing cards ----
 export function canSee(state, seat, id) {
-  const card = state.cards[id], z = zone(card.z);
+  const card = state.cards[id], z = zone(card.z), peek = state.look[seat];
   if (card.kn) return true;
+  if (peek && peek.z === card.z && !peek.n && z.kind !== 'deck' && z.kind !== 'qdeck') return true;
   if (card.own) return card.o === seat; // unused seed cards: they'd give away what was seeded
   if (['discard', 'out', 'bonus'].includes(z.kind)) return true;
   if (z.kind === 'deck' || z.kind === 'qdeck') {
     const look = state.look[seat];
+    if (z.kind === 'deck' && state.bareDecks && state.zones[card.z][0] === id) return true;
     return Boolean(look && look.z === card.z && (!look.n || state.zones[card.z].indexOf(id) < look.n));
   }
-  if (isSecret(card.z)) return card.o === seat || (z.kind === 'hand' && state.show[z.seat]);
+  if (isSecret(card.z)) return card.o === seat || (z.kind === 'hand' && (state.show[z.seat] || state.bare));
   return card.up || card.o === seat;
 }
 const everyone = (state, id) => canSee(state, 0, id) && canSee(state, 1, id);
@@ -144,10 +153,13 @@ export function view(state, seat) {
       cards[id] = canSee(state, seat, id) ? { c, ...rest } : { o: rest.o, z: rest.z, up: false, ...(rest.stop && { stop: true }) };
     }
   }
-  const { log, look, ...rest } = state;
+  const { log, look, guides, guide, tally, fallen: dead, ...rest } = state;
+  // Cards a player is being asked to choose from, in an order that says nothing about the pile they're in.
+  const q = guide?.q, asked = q && (q.who === seat || state.solo);
+  if (asked && q.from && !q.blind && q.who === seat) for (const id of q.from) cards[id] ||= { ...state.cards[id] };
   return {
-    ...rest, me: seat, zones, counts, cards, look: look[seat], theyLook: look[other(seat)]?.z || null, last: state.last.filter((id) => cards[id]),
-    log: log.map(({ own, hush, warn, ...l }) => ({ ...l, ...(own && l.seat === seat && { text: own }), ...(warn && (!hush || l.seat === seat ? { warn } : hush !== 'seed' && { warn: ['Said a card allows it.'] })) })),
+    ...rest, guide: guide ? { ...guide, q: q ? (asked ? q : { type: q.type, who: q.who, text: q.text, n: q.n }) : null } : null, me: seat, zones, counts, cards, look: look[seat], theyLook: look[other(seat)]?.z || null, last: state.last.filter((id) => cards[id]),
+    log: log.map(({ own, hush, warn, ...l }) => ({ ...l, ...(own && l.seat === seat && { text: own }), ...(warn && (!hush || l.seat === seat ? { warn } : hush !== 'seed' && { warn: [OVERRODE] })) })),
   };
 }
 
@@ -224,6 +236,7 @@ function move(state, seat, a, env) {
   const sees = new Set(ids.filter((id) => everyone(state, id)));
   const mine = new Set(ids.filter((id) => canSee(state, seat, id)));
 
+  if (ids.includes(target.loc)) fail('A mission can’t go on itself.');
   if (ids.some((id) => state.cards[id].z === 'line')) {
     if (to !== 'line') {
       const id = ids.find((k) => state.cards[k].z === 'line');
@@ -235,10 +248,11 @@ function move(state, seat, a, env) {
   if (target.kind === 'on') for (const id of ids) if (id === target.id || under(state, id).includes(target.id)) fail('A card can’t go aboard itself.');
 
   // Judged from what this player can see, so a refusal can't tell them about a hidden card.
-  const notes = gate(a, judge(view(state, seat), seat, ids, to, env.catalog, { index }));
+  const ruling = judge(view(state, seat), seat, ids, to, env.catalog, { index }), notes = gate(a, ruling), hard = ruling.hard.length > 0;
+  const hands = ids.filter((id) => isPile(state.cards[id].z) && !['discard', 'out', 'bonus'].includes(zone(state.cards[id].z).kind)), entering = state.phase === 'play' && inside(to) && target.kind !== 'seeds';
   const effect = state.zones.stage.length > 0;
   const played = state.phase === 'play' && inside(to) ? ids.filter((id) => zone(state.cards[id].z).kind === 'hand' && !isResponse(def(id), target.kind)) : [];
-  const seeding = PHASES.includes(state.phase) && state.phase !== 'play' && ids.some((id) => ['seed', 'mis'].includes(zone(state.cards[id].z).kind)) && inside(to);
+  const seeding = PHASES.includes(state.phase) && state.phase !== 'play' && ids.some((id) => ['seed', 'mis'].includes(zone(state.cards[id].z).kind)) && !['seed', 'mis'].includes(target.kind);
 
   if (isPile(to)) {
     // Ships docked at an outpost that's lost are left in space.
@@ -284,11 +298,12 @@ function move(state, seat, a, env) {
   entry.text = `${name} ${text((id) => sees.has(id) || everyone(state, id))}${trip}.`;
   entry.own = `${name} ${text((id) => mine.has(id) || canSee(state, seat, id))}${trip}.`;
   if (entry.own === entry.text) delete entry.own;
-  if (notes) entry.warn = target.kind === 'seeds' ? [notes[0].replace('Said a card allows it. ', '')] : notes;
+  if (notes) entry.warn = target.kind === 'seeds' && !hard ? [notes[0].replace(`${OVERRODE} `, '')] : notes;
   // The reason could give away a card the other player can't see, and a mis-seed is a fair bluff.
-  if (notes && target.kind === 'seeds') entry.hush = 'seed';
+  if (notes && target.kind === 'seeds' && !hard) entry.hush = 'seed';
   else if (notes && ids.some((id) => !everyone(state, id))) entry.hush = true;
   state.last = ids;
+  if (state.phase === 'play') afterMove(state, seat, a, env, ids, froms, to, entering ? hands : []);
   if (state.phase === 'play' && state.turn === seat) {
     state.plays += played.length;
     state.others = (state.others || 0) + played.filter((id) => !['Personnel', 'Ship', 'Equipment'].includes(def(id).type)).length;
@@ -296,6 +311,40 @@ function move(state, seat, a, env) {
   }
   if (state.phase === 'play') spacedock(state, env);
   if (seeding) { seeded(state, seat); settle(state, env); }
+}
+
+// What a move sets off: a card's own text, or something lying in a ship's way.
+function afterMove(state, seat, a, env, ids, froms, to, played) {
+  const def = (id) => env.catalog.get(state.cards[id]?.c);
+  state.trip = null;
+  for (const [i, id] of ids.entries()) {
+    const c = def(id), x = state.cards[id];
+    if (!c || !x) continue;
+    for (const f of fxOf(x).filter((k) => k.pod)) dropFx(state, id, f);
+    const from = isPile(froms[i]) ? null : placeOf(state, froms[i]), loc = placeOf(state, x.z);
+    if (from && loc && inside(to)) {
+      if (c.type === 'Personnel' && (zone(froms[i]).kind === 'pl' || zone(to).kind === 'pl')) { state.beamed ||= {}; state.beamed[loc] = (state.beamed[loc] || 0) + 1; }
+      if (c.type === 'Ship' && from !== loc) {
+        const line = state.zones.line, p = line.indexOf(from), q = line.indexOf(loc);
+        state.trip = { id, from, to: loc, path: line.slice(Math.min(p, q) + 1, Math.max(p, q)) };
+        for (const t of ticking(state, env, 'fly')) begin(state, t);
+      }
+    }
+    (state.moved ||= []).push(id);
+    if (froms[i] === 'stage' || (!inside(to) && inside(froms[i]))) state.guides = (state.guides || []).filter((g) => g.id !== id);
+  }
+  state.beam = ids.filter((id) => def(id)?.type === 'Personnel');
+  for (const id of played) {
+    const c = def(id), s = spec(c);
+    if (!['Personnel', 'Ship'].includes(c.type) || !state.cards[id].stop) state.played = { id, seat };
+    if (c.type === 'Personnel' && !c.uni) state.unique = seat;
+    if (['Personnel', 'Equipment'].includes(c.type) && state.free === seat) state.free = null;
+    if (!s) continue;
+    if (['Personnel', 'Ship'].includes(c.type)) { if (s.enters) begin(state, { id, kind: 'enters', seat }); continue; }
+    if (!(s.play || s.on || ['Interrupt', 'Event', 'Artifact', 'Doorway'].includes(c.type))) continue;
+    const z = zone(to), on = to === 'stage' ? (typeof a.at === 'string' && Object.hasOwn(state.cards, a.at) ? a.at : undefined) : ['at', 'on'].includes(z.kind) ? z.id : undefined;
+    if (to === 'stage' || s.play) begin(state, { id, kind: 'play', seat, ...(on && { on }) });
+  }
 }
 
 function describe(state, env, ids, froms, to, seen, index) {
@@ -341,7 +390,7 @@ export function groupIds(state, grp) {
   return (state.zones[grp] || []).flatMap((id) => [id, ...under(state, id)]);
 }
 function stopGroup(state, grp) {
-  for (const id of groupIds(state, grp)) state.cards[id].stop = true;
+  for (const id of groupIds(state, grp)) if (!gone(state.cards[id])) state.cards[id].stop = true;
   const z = zone(grp);
   if (z.kind === 'on' && state.cards[z.id]) state.cards[z.id].stop = true;
 }
@@ -375,12 +424,73 @@ function repairs(state, env, ending, starting) {
 // ---- Winning ----
 function checkWin(state, env) {
   if (state.phase !== 'play') return;
-  const need = goal(state, env.catalog), [x, y] = state.score;
+  const need = goal(state, env.catalog), [x, y] = [0, 1].map((s) => state.score[s] + (state.extra?.[s] || 0));
   const out = !pile(state, 'deck', 0).length && !pile(state, 'deck', 1).length;
   if (Math.max(x, y) < need && !out) return;
-  state.phase = 'over'; state.attempt = null; state.battle = null;
+  state.phase = 'over'; state.attempt = null; state.battle = null; state.guides = []; state.guide = null;
   state.winner = x === y ? null : x > y ? 0 : 1;
   say(state, null, `${out && Math.max(x, y) < need ? 'Both draw decks have run out. ' : ''}${state.winner === null ? 'The game is a draw' : `${state.seats[state.winner].name} wins`}, ${Math.max(x, y)} to ${Math.min(x, y)}.`, { big: true });
+}
+
+// Who may answer for the card being worked through.
+function guiding(state, seat) {
+  const gd = state.guide && state.guides?.at(-1);
+  if (!gd) fail('Nothing is being worked through.');
+  if (gd.seat !== seat && !state.solo) fail('That’s for your opponent to do.');
+  return gd;
+}
+
+// Destroyed, with everyone aboard. Ships docked at a lost outpost are left in space.
+function wreck(state, env, id, all, how) {
+  const docked = (state.zones[`on:${id}`] || []).filter((k) => typeOf(state, env, k) === 'Ship');
+  if (docked.length && !all) { for (const k of docked) delete state.cards[k].dock; place(state, docked, state.cards[id].z); }
+  const crew = under(state, id).filter((k) => typeOf(state, env, k) === 'Personnel');
+  state.wrecked = { by: other(state.cards[id].o), loc: placeOf(state, state.cards[id].z), officers: crew.filter((k) => skill(env.catalog.get(state.cards[k].c), 'OFFICER') > 0).length };
+  fallen(state, env, kitFor(state, env), crew, how);
+  if (state.cards[id]) putAway(state, [id], 'discard');
+}
+
+function kitFor(state, env) {
+  return {
+    place: (ids, to, more) => place(state, ids, to, more), putAway: (ids, kind, more) => putAway(state, ids, kind, more), say: (seat, words, more) => say(state, seat, words, more),
+    publicName: (id) => (state.cards[id] ? publicName(state, env, id) : 'a card'), where: (z) => { const p = zone(z); return isPile(z) ? `the ${p.kind === 'hand' ? 'hand' : p.kind === 'qdeck' ? 'Q-Continuum' : p.kind === 'deck' ? 'draw deck' : 'pile'}` : where(state, env, z); },
+    stopGroup: (grp) => stopGroup(state, grp), shuffled: (ids) => shuffled(ids, env), reshuffle: (z) => reshuffle(state, z, env), wreck: (id, all) => wreck(state, env, id, all),
+    finishTurn: () => finishTurn(state, env), endTurn: () => { state.ending = { seat: state.turn, draw: true }; if (state.delay) state.delay = false; else clock(state, env, kitFor(state, env), 'end', state.turn); },
+    rebattle: () => { const b = state.battle; if (b?.kind === 'ship') { Object.assign(b, salvo(state, env, b.ids, b.target)); if (b.back) Object.assign(b.back, salvo(state, env, b.back.ids, b.back.target)); } },
+    clearFlash: () => {
+      for (const id of Object.keys(state.cards)) { const x = state.cards[id]; if (!x || !inside(x.z) || x.z.startsWith('seeds:') || x.z === 'stage') continue; for (const f of fxOf(x).filter((k) => k.flash)) dropFx(state, id, f); if (spec(env.catalog.get(x.c))?.flash) putAway(state, [id], 'discard'); }
+    },
+  };
+}
+
+// The end of a turn, once everything that happens then has happened.
+function finishTurn(state, env) {
+  const { seat, draw, warn } = state.ending;
+  state.ending = null; state.free = null;
+  for (const o of (state.owes || []).filter((x) => x.seat === seat && x.round < state.round)) { state.owes = state.owes.filter((x) => x !== o); say(state, null, `${state.seats[seat].name} never showed a Devidian Door, so by its text ${state.seats[seat].name} loses the game. Concede from the menu, unless you both agree otherwise.`, { big: true }); }
+  const extra = pile(state, 'table', seat).some((id) => state.cards[id].up && env.catalog.get(state.cards[id].c).name === 'The Traveler: Transcendence') ? 1 : 0;
+  const klim = state.unique === seat && pile(state, 'table', other(seat)).some((id) => state.cards[id].up && !state.cards[id].mute && env.catalog.get(state.cards[id].c).name === 'Klim Dokachin');
+  const skip = (state.skip?.[seat] || 0) > 0 || state.today?.[`nodraw:${seat}`] || klim;
+  if (state.skip?.[seat] > 0) state.skip[seat]--;
+  const top = !draw || skip ? [] : pile(state, 'deck', seat).slice(0, 1 + extra);
+  place(state, top, `hand:${seat}`, { append: true });
+  say(state, seat, `${state.seats[seat].name} ${top.length ? `drew ${top.length > 1 ? 'two cards' : 'a card'} and ended` : 'ended'} the turn.`, { warn });
+  // Horga'hn, or a card that gives a double turn, and the same player goes again.
+  const horga = !state.doubled && pile(state, 'table', seat).some((id) => state.cards[id].up && !state.cards[id].mute && env.catalog.get(state.cards[id].c).name === "Horga'hn");
+  const gift = !horga && !state.doubled && state.again?.[seat] > 0 && seat === state.turn && state.giftReady?.[seat];
+  if (gift) { state.again[seat]--; state.giftReady[seat] = false; }
+  const twice = horga || gift;
+  state.doubled = twice;
+  if (!twice) state.turn = other(seat);
+  (state.giftReady ||= [false, false])[state.turn] ||= !twice && state.again?.[state.turn] > 0;
+  if (!twice && state.turn === state.first) state.round++;
+  state.step = 'play'; state.plays = 0; state.others = 0; state.hold = null; state.last = top;
+  if (state.counter?.seat === seat) state.counter = null; // the chance to hit back has gone
+  state.today = {}; state.beamed = {}; state.played = null; state.trip = null; state.gateway = null; state.wrecked = null; state.fallen = []; state.fought = null; state.unique = null; state.drew = top.length ? { id: top.at(-1), seat } : null;
+  repairs(state, env, seat, state.turn);
+  for (const card of Object.values(state.cards)) { if (!hasFx(card, 'stop')) delete card.stop; delete card.used; }
+  say(state, null, `${state.seats[state.turn].name}’s ${twice ? 'second ' : ''}turn ${state.round}.`, { mark: true });
+  clock(state, env, kitFor(state, env), 'start', state.turn);
 }
 
 // ---- Everything a player can do ----
@@ -439,7 +549,7 @@ const ACTIONS = {
   stop(state, seat, a, env) {
     const ids = board(state, a.ids), on = a.on !== false;
     const warn = on ? undefined : byCard(state, a, 'Stopped cards can act again when the next turn starts.');
-    for (const id of ids) { if (on) state.cards[id].stop = true; else delete state.cards[id].stop; }
+    for (const id of ids) { if (on) { state.cards[id].stop = true; continue; } delete state.cards[id].stop; for (const f of fxOf(state.cards[id]).filter((k) => ['stop', 'stun'].includes(k.k))) dropFx(state, id, f); }
     return [`${on ? 'stopped' : 'unstopped'} ${namesOf(state, env, ids, (id) => everyone(state, id))}`, warn];
   },
 
@@ -535,18 +645,126 @@ const ACTIONS = {
     if (state.battle) fail('Finish the battle first.');
     if (state.zones.stage.length) fail('Finish with the cards in the middle of the table first: discard them, or put them where they go.');
     const warn = a.draw === false && pile(state, 'deck', seat).length ? gate(a, { rule: ['You have to draw a card to end your turn.'] }) : undefined;
-    const extra = pile(state, 'table', seat).some((id) => state.cards[id].up && env.catalog.get(state.cards[id].c).name === 'The Traveler: Transcendence') ? 1 : 0;
-    const top = a.draw === false ? [] : pile(state, 'deck', seat).slice(0, 1 + extra);
-    place(state, top, `hand:${seat}`, { append: true });
-    say(state, seat, `${state.seats[seat].name} ${top.length ? `drew ${top.length > 1 ? 'two cards' : 'a card'} and ended` : 'ended'} the turn.`, { warn });
-    state.turn = other(seat);
-    if (state.turn === state.first) state.round++;
-    state.step = 'play'; state.plays = 0; state.others = 0; state.hold = null; state.last = top;
-    if (state.counter?.seat === seat) state.counter = null; // the chance to hit back has gone
-    repairs(state, env, seat, state.turn);
-    for (const card of Object.values(state.cards)) { delete card.stop; delete card.used; }
-    say(state, null, `${state.seats[state.turn].name}’s turn ${state.round}.`, { mark: true });
+    state.ending = { seat, draw: a.draw !== false, ...(warn && { warn }) };
+    // End Transmission puts off everything due now until the end of the player's next turn.
+    if (state.delay) state.delay = false; else clock(state, env, kitFor(state, env), 'end', seat);
     return null;
+  },
+
+  // Goes ahead with what a card says, leaving out any lines the player switched off.
+  doIt(state, seat, a, env) {
+    const gd = guiding(state, seat);
+    if (state.guide.q) fail('There’s still a choice to make.');
+    if (state.hold !== null && state.hold !== gd.seat && !state.solo) fail(`${state.seats[state.hold].name} wants to respond first.`);
+    if (state.guide.error) return ACTIONS.byHand(state, seat, a, env);
+    carryOut(state, env, kitFor(state, env), (Array.isArray(a.skip) ? a.skip : []).filter(Number.isInteger));
+    return null;
+  },
+
+  answer(state, seat, a, env) {
+    const gd = state.guides?.at(-1), q = state.guide?.q || fail('Nothing is being asked.');
+    if (q.who !== seat && !state.solo) fail('That’s for your opponent to choose.');
+    const n = gd.answers.length;
+    if (q.type === 'rand') gd.rolled = true;
+    if (q.type === 'rand') gd.answers.push(shuffled(q.from, env).slice(0, q.n));
+    else gd.answers.push(q.type === 'num' ? whole(a.v, q.min, q.max) : Array.isArray(a.v) ? a.v.filter((x) => typeof x === 'string').slice(0, 200) : String(a.v));
+    const v = gd.answers[n];
+    evaluate(state, env.catalog, gd);
+    if (gd.answers.length <= n) fail('That isn’t one of the choices.');
+    if (q.type === 'rand') { state.last = v; say(state, seat, `Random selection for ${publicName(state, env, gd.id)}: ${q.hidden ? 'a card' : namesOf(state, env, v, (id) => everyone(state, id))}.`, { big: true }); }
+    return null;
+  },
+
+  // Starts a card's questions over, unless something has been picked at random since.
+  again(state, seat) {
+    const gd = guiding(state, seat);
+    if (gd.answers.length) { if (gd.rolled) fail('Something has been picked at random since. Carry on, or do it by hand.'); gd.answers = []; }
+    return null;
+  },
+
+  byHand(state, seat, a, env) {
+    const gd = guiding(state, seat);
+    state.guides.pop();
+    return `is doing ${publicName(state, env, gd.id)} by hand`;
+  },
+
+  // Asks the game to walk through a card that's out in front of both players.
+  guideMe(state, seat, a, env) {
+    const [id] = board(state, [a.id]), s = spec(env.catalog.get(state.cards[id].c)) || fail('The game doesn’t know that card. Do what it says by hand.');
+    if (state.guides?.some((g) => g.id === id)) fail('That one’s already under way.');
+    if (state.attempt?.cur === id || (state.flash && s.face)) begin(state, { id, kind: 'face', seat: (state.attempt || state.flash).seat });
+    else if (state.cards[id].z === 'stage') begin(state, { id, kind: 'play', seat: state.cards[id].o });
+    else fail('That card isn’t being played.');
+    return null;
+  },
+
+  // Something a card in play lets a player choose to do.
+  use(state, seat, a, env) {
+    const id = typeof a.id === 'string' && Object.hasOwn(state.cards, a.id) ? a.id : fail('That card has moved.'), x = state.cards[id], u = spec(env.catalog.get(x.c))?.use || fail('That card has nothing to choose.');
+    if (state.phase !== 'play') fail('The game isn’t in play.');
+    if (!(u.where ? zone(x.z).kind === u.where : inside(x.z) && !x.z.startsWith('seeds:'))) fail('That card isn’t in play.');
+    if (u.who === 'opp' ? x.o === seat : u.who !== 'any' && x.o !== seat) fail('That’s for your opponent to use.');
+    const rule = [];
+    if (u.once === 'turn' && state.today?.[`use:${id}`]) rule.push('That’s been used this turn.');
+    if (u.once === 'game' && x.spent) rule.push('That can be used only once each game.');
+    if (gone(x)) rule.push('It can’t be used right now.');
+    const warn = gate(a, { rule });
+    begin(state, { id, kind: 'use', seat });
+    return [`used ${env.catalog.get(x.c).name}: ${u.label.toLowerCase()}`, warn];
+  },
+
+  // ---- Statuses, put on and taken off by hand ----
+  addStatus(state, seat, a, env) {
+    const ids = board(state, a.ids), k = Object.hasOwn(STATUSES, a.k) ? a.k : fail('Choose a status.'), fx = { k, by: 'by hand' };
+    const names = ['integrity', 'cunning', 'strength', 'range', 'weapons', 'shields'];
+    if (a.s) { const s = Object.fromEntries(names.filter((n) => Number.isFinite(Number(a.s[n])) && Number(a.s[n])).map((n) => [n, whole(a.s[n], -99, 99)])); if (Object.keys(s).length) fx.s = s; }
+    if (k === 'stat' && !fx.s) fail('Say how much the numbers change.');
+    if (Array.isArray(a.add) && a.add.length) fx.add = a.add.slice(0, 6).map((s) => [text(s, 30)]);
+    if (k === 'skill' && !fx.add) { if (a.lose === 'all' || a.lose === 'first') fx.lose = a.lose; else fail('Choose a skill.'); }
+    if (a.say) fx.say = text(a.say, 60);
+    if (a.time) fx.t = { w: a.time.w === 'start' ? 'start' : 'end', seat: a.time.seat === 0 || a.time.seat === 1 ? a.time.seat : null, n: whole(a.time.n, 1, 20) };
+    if (k === 'timer' && !fx.t) fail('Say when it happens.');
+    if (k === 'timer') fx.then = ['kill', 'discard', 'blast'].includes(a.then) ? a.then : undefined;
+    for (const id of ids) addFx(state, id, fx);
+    return `marked ${namesOf(state, env, ids, (id) => everyone(state, id))}: ${fxWords(fx, state.seats.map((s) => s.name))}`;
+  },
+  dropStatus(state, seat, a, env) {
+    const [id] = board(state, [a.id]), f = fxOf(state.cards[id]).find((x) => x.i === a.i) || fail('That status has already gone.');
+    dropFx(state, id, f);
+    return `took a status off ${publicName(state, env, id)}: ${fxWords(f, state.seats.map((s) => s.name))}`;
+  },
+  setStatus(state, seat, a, env) {
+    const [id] = board(state, [a.id]), f = fxOf(state.cards[id]).find((x) => x.i === a.i) || fail('That status has already gone.');
+    if (!f.t) fail('That status has no time limit.');
+    f.t = { ...f.t, n: whole(a.n, 1, 20) };
+    return `changed how long a status lasts on ${publicName(state, env, id)}: ${fxWords(f, state.seats.map((s) => s.name))}`;
+  },
+  // Switches off what a card in play does, without moving it.
+  mute(state, seat, a, env) {
+    const [id] = board(state, [a.id]), x = state.cards[id];
+    if (x.mute) delete x.mute; else x.mute = true;
+    return `${x.mute ? 'switched off' : 'switched on'} the effect of ${publicName(state, env, id)}`;
+  },
+
+  // "Devidian Door!": a card now, and a door to show for it next turn.
+  devidian(state, seat) {
+    if (state.phase !== 'play') fail('The game isn’t in play.');
+    (state.owes ||= []).push({ seat, round: state.round }); state.free = seat;
+    return 'says “Devidian Door”, and may play one Personnel or Equipment card from hand, anywhere. A Devidian Door has to be shown by the end of their next turn, or they lose';
+  },
+
+  cloak(state, seat, a, env) {
+    const [id] = board(state, [a.id]), x = state.cards[id], c = env.catalog.get(x.c), on = fxOf(x).find((f) => f.k === 'cloak'), rule = [];
+    if (!cloaks(c)) rule.push(`${c.name} has no Cloaking Device.`);
+    if (x.o !== seat) rule.push('That’s your opponent’s ship.');
+    if (state.turn !== seat) rule.push('It isn’t your turn.');
+    if (idle(x)) rule.push(`${c.name} is stopped.`);
+    if (state.today?.[`cloak:${id}`]) rule.push('A ship cloaks or decloaks once each turn.');
+    if (!on && fxOf(x).some((f) => f.nocloak)) rule.push('It can’t cloak this turn.');
+    const warn = gate(a, { rule });
+    if (on) dropFx(state, id, on); else addFx(state, id, { k: 'cloak' });
+    (state.today ||= {})[`cloak:${id}`] = true; state.step = 'orders';
+    return [`${on ? 'decloaked' : 'cloaked'} ${c.name}`, warn];
   },
 
   attempt(state, seat, a, env) {
@@ -556,7 +774,8 @@ const ACTIONS = {
     const warn = gate(a, judgeAttempt(state, seat, a.grp, env.catalog));
     if (state.zones.stage.length) fail('Finish with the cards in the middle of the table first.');
     const loc = placeOf(state, a.grp), mission = env.catalog.get(state.cards[loc].c);
-    state.attempt = { loc, seat, grp: a.grp, cur: null, met: 0 };
+    state.attempt = { loc, seat, grp: a.grp, cur: null, met: 0, began: people(state, env, a.grp, seat).length };
+    for (const k of state.zones.line) if (k !== loc && state.cards[k].shut && env.catalog.get(state.cards[k].c)) state.cards[k].shut = { ...state.cards[k].shut, [seat]: false };
     state.step = 'orders';
     say(state, seat, `${state.seats[seat].name}: ${groupName(state, env, a.grp)} attempts ${mission.name}.`, { warn, big: true });
     return null;
@@ -579,6 +798,7 @@ const ACTIONS = {
     if (['Artifact', 'Personnel'].includes(c.type) && !wrong) { place(state, [id], `seeds:${at.loc}`, { index: 0 }); return [`found ${c.type === 'Artifact' ? 'an artifact: ' : ''}${c.name}. It’s earned if the mission is solved`, warn]; }
     place(state, [id], 'stage');
     at.cur = id;
+    if (!wrong && spec(c)?.face) begin(state, { id, kind: 'face', seat: at.seat });
     say(state, seat, `${groupName(state, env, at.grp).replace(/^t/, 'T')} encounters ${c.name}!${wrong ? ` ${wrong}` : ''}`, { big: true, warn });
     return null;
   },
@@ -593,6 +813,7 @@ const ACTIONS = {
     const wrong = state.cards[id].wrong;
     const note = gate(a, { rule: wrong && a.how !== 'out' ? ['That card was mis-seeded, so it has no effect and goes out of play.'] : !wrong && a.how === 'out' ? ['That card was seeded properly, so it has to be faced.'] : [] });
     if (note) say(state, seat, note[0]);
+    state.guides = (state.guides || []).filter((g) => g.id !== id); // settled by hand
     if (a.how === 'stay') {
       place(state, [id], `seeds:${at.loc}`);
       Object.assign(state.cards[id], { up: false, kn: true });
@@ -616,12 +837,17 @@ const ACTIONS = {
     const at = attempting(state, seat);
     if (at.cur) fail('Deal with the card that’s showing first.');
     const mission = env.catalog.get(state.cards[at.loc].c), seeds = state.zones[`seeds:${at.loc}`] || [];
-    const points = whole(a.points ?? num(mission.points), -500, 500);
+    const worth = missionPoints(state, env.catalog, at.loc, at.grp, at.seat), points = whole(a.points ?? worth ?? num(mission.points), -500, 500);
     const verdict = judgeSolve(state, at.seat, env.catalog);
-    if (/^\d+$/.test(mission.points || '') && points !== num(mission.points)) verdict.rule.push(`${mission.name} is worth ${mission.points} points.`);
+    if (worth !== null && points !== worth) verdict.rule.push(`${mission.name} is worth ${worth} points.`);
     const warn = gate(a, verdict);
     seat = at.seat;
-    const found = seeds.filter((id) => state.cards[id].up);
+    // The Charybdis keeps artifacts out of reach without Archaeology.
+    const sealed = Object.keys(state.cards).some((id) => state.cards[id].z.startsWith('table:') && state.cards[id].up && !state.cards[id].mute && env.catalog.get(state.cards[id].c).name === 'The Charybdis') && !people(state, env, at.grp, seat).some((c) => skill(c, 'Archaeology'));
+    const found = seeds.filter((id) => state.cards[id].up && !(sealed && typeOf(state, env, id) === 'Artifact'));
+    if (state.stake) state.stake = null;
+    for (const id of groupIds(state, at.grp)) if (!gone(state.cards[id]) && state.cards[id].o === seat && spec(env.catalog.get(state.cards[id].c))?.helps) begin(state, { id, kind: 'helps', seat });
+    for (const id of Object.keys(state.cards)) if (state.cards[id].o === seat && state.cards[id].up && inside(state.cards[id].z) && !state.warlike?.[seat] && spec(env.catalog.get(state.cards[id].c))?.solves) { begin(state, { id, kind: 'solves', seat }); (state.mordock ||= [0, 0])[seat] += 5; }
     state.cards[at.loc].solved = seat;
     state.score[seat] += points;
     if (found.length) place(state, found, at.grp);
@@ -680,6 +906,7 @@ const ACTIONS = {
   },
 
   battle(state, seat, a, env) {
+    const fighting = (who) => { const n = state.mordock?.[who] || 0; if (n) { state.score[who] -= n; state.mordock[who] = 0; say(state, who, `Mordock’s ${n} bonus points are lost, now that ${state.seats[who].name} has started a battle.`); } (state.warlike ||= [false, false])[who] = true; };
     if (state.battle) fail('There’s already a battle under way.');
     if (state.phase !== 'play') fail('The game isn’t in play.');
     const def = (id) => env.catalog.get(state.cards[id].c);
@@ -693,23 +920,25 @@ const ACTIONS = {
       const may = foe === seat ? [] : Object.keys(state.cards).filter((id) => state.cards[id].o === foe && inside(state.cards[id].z) && ['Ship', 'Facility'].includes(def(id).type) && placeOf(state, state.cards[id].z) === loc && zone(state.cards[id].z).kind !== 'seeds' && !canFire(state, env.catalog, id, id !== target));
       state.battle = { kind: 'ship', seat, ids, target, ...shot, may, back: may.length ? undefined : null, loc };
       state.step = 'orders';
-      if (foe !== seat) state.counter = { seat: foe, loc };
+      if (foe !== seat) { state.counter = { seat: foe, loc }; if (def(target).aff.includes('Federation')) { state.foes ||= [[], []]; state.foes[foe] = [...new Set([...state.foes[foe], ...ids.flatMap((id) => def(id).aff)])]; } }
+      fighting(seat);
       say(state, seat, `Battle! ${namesOf(state, env, ids, (id) => everyone(state, id))} (WEAPONS ${shot.weapons}) fires on ${publicName(state, env, target)} (SHIELDS ${shot.shields}): ${SHOTS[shot.result]}.`, { big: true, warn });
       return null;
     }
     if (!goodGroup(state, a.a) || !goodGroup(state, a.b)) fail('Choose two groups.');
     const warn = gate(a, judgeBattle(state, seat, { kind: 'away', a: a.a, b: a.b }, env.catalog));
-    const side = (grp, who) => shuffled(groupIds(state, grp).filter((id) => state.cards[id].o === who && state.cards[id].up && def(id).type === 'Personnel' && (who !== seat || !state.cards[id].stop)), env);
+    const side = (grp, who) => shuffled(groupIds(state, grp).filter((id) => state.cards[id].o === who && state.cards[id].up && def(id).type === 'Personnel' && !gone(state.cards[id]) && (who !== seat || !idle(state.cards[id]))), env);
     const A = side(a.a, seat), B = side(a.b, other(seat));
     if (!A.length || !B.length) fail('Both sides need personnel.');
     const rows = Array.from({ length: Math.max(A.length, B.length) }, (_, i) => {
       const x = A[i] || null, y = B[i] || null;
-      const s = x ? num(def(x).strength) : 0, r = y ? num(def(y).strength) : 0;
+      const s = x ? num(live(state, env.catalog, x).strength) : 0, r = y ? num(live(state, env.catalog, y).strength) : 0;
       return { a: x, b: y, s, r, ra: x && y && r > s ? (r > s * 2 ? 'kill' : 'stun') : '', rb: x && y && s > r ? (s > r * 2 ? 'kill' : 'stun') : '' };
     });
     state.battle = { kind: 'away', seat, a: a.a, b: a.b, rows };
-    state.step = 'orders';
+    state.step = 'orders'; state.fought = placeOf(state, a.a);
     state.counter = { seat: other(seat), loc: placeOf(state, a.a) };
+    fighting(seat);
     say(state, seat, `Battle! ${groupName(state, env, a.a).replace(/^t/, 'T')} (${A.length}) fights ${groupName(state, env, a.b)} (${B.length}).`, { big: true, warn });
     return null;
   },
@@ -745,34 +974,36 @@ const ACTIONS = {
     if (a.apply === false) gate(a, { rule: ['A battle can’t be called off once it’s begun.'] });
     else if (b.kind === 'ship' && b.back === undefined) fail(`${state.seats[other(b.seat)].name} decides first whether to return fire.`);
     state.battle = null;
-    const live = (id) => id && Object.hasOwn(state.cards, id) && inside(state.cards[id].z);
+    const here = (id) => id && Object.hasOwn(state.cards, id) && inside(state.cards[id].z);
     if (a.apply === false) return 'called off the battle';
     if (b.kind === 'ship') {
       const shots = [b, ...(b.back ? [b.back] : [])], out = [];
-      for (const id of new Set(shots.flatMap((x) => [...x.ids, x.target]))) if (live(id)) { state.cards[id].stop = true; stopGroup(state, `on:${id}`); }
+      for (const id of new Set(shots.flatMap((x) => [...x.ids, x.target]))) if (here(id)) { state.cards[id].stop = true; stopGroup(state, `on:${id}`); }
       // Both sides have fired before any damage is done.
-      const fates = shots.filter((x) => x.result !== 'miss' && live(x.target)).map((x) => [x.target, x.result === 'direct' || state.cards[x.target].dmg]);
+      const fates = shots.filter((x) => x.result !== 'miss' && here(x.target)).map((x) => [x.target, x.result === 'direct' || state.cards[x.target].dmg]);
       for (const [id, dead] of fates) {
         out.push(`${publicName(state, env, id)} ${dead ? 'destroyed' : 'damaged'}`);
         if (!dead) { state.cards[id].dmg = true; continue; }
-        // Ships docked at a lost outpost are left in space.
-        const docked = (state.zones[`on:${id}`] || []).filter((k) => typeOf(state, env, k) === 'Ship');
-        if (docked.length) place(state, docked, state.cards[id].z);
-        putAway(state, [id], 'discard');
+        // Klingon Civil War pays for a Klingon ship destroyed by another.
+        const c = live(state, env.catalog, id), by = other(state.cards[id].o), shot = shots.find((x) => x.target === id);
+        wreck(state, env, id, false, { battle: true, struckBack: Boolean(b.back) });
+        if (c.type === 'Ship' && c.aff.includes('Klingon') && shot.ids.some((k) => state.cards[k] && env.catalog.get(state.cards[k].c).aff.includes('Klingon')) && Object.values(state.cards).some((x) => x.up && !x.mute && x.z.startsWith('table:') && env.catalog.get(x.c).name === 'Klingon Civil War')) { const n = num(c.weapons) + num(c.shields); state.score[by] += n; say(state, by, `Klingon Civil War: ${state.seats[by].name} scores ${n} points.`, { big: true }); }
       }
       return out.length ? `ended the battle: ${join(out)}` : 'ended the battle with no damage';
     }
     const total = (side, r, s) => b.rows.reduce((t, row) => t + (row[side] && !row[r] ? row[s] : 0), 0);
-    const A = total('a', 'ra', 's'), B = total('b', 'rb', 'r');
-    const dead = b.rows.flatMap((r) => [r.ra === 'kill' && r.a, r.rb === 'kill' && r.b]).filter(live);
+    const A = total('a', 'ra', 's') + (b.plus?.[b.seat] || 0), B = total('b', 'rb', 'r') + (b.plus?.[other(b.seat)] || 0);
+    const dead = b.rows.flatMap((r) => [r.ra === 'kill' && r.a, r.rb === 'kill' && r.b]).filter(here);
     let lost = null;
     if (A !== B) {
       const side = A > B ? 'b' : 'a', r = A > B ? 'rb' : 'ra';
-      const pool = b.rows.filter((row) => live(row[side]) && row[r] !== 'kill').map((row) => row[side]);
+      const pool = b.rows.filter((row) => here(row[side]) && row[r] !== 'kill').map((row) => row[side]);
       if (pool.length) lost = pool[Math.floor(env.random() * pool.length)];
     }
     const all = [...dead, ...(lost ? [lost] : [])], names = all.length ? namesOf(state, env, all, () => true) : 'nobody';
-    putAway(state, all, 'discard');
+    fallen(state, env, kitFor(state, env), all, { battle: true, struckBack: true, by: b.seat });
+    putAway(state, all.filter((id) => state.cards[id]), 'discard');
+    for (const row of b.rows) for (const [k, res] of [['a', 'ra'], ['b', 'rb']]) if (row[res] === 'stun' && live2(state, row[k])) addFx(state, row[k], { k: 'stun', by: 'battle', t: { w: 'end', seat: null, n: 1 } });
     stopGroup(state, b.a); stopGroup(state, b.b);
     const winner = A === B ? 'Nobody' : state.seats[A > B ? b.seat : other(b.seat)].name;
     say(state, seat, `${winner} won the battle, STRENGTH ${Math.max(A, B)} to ${Math.min(A, B)}. Killed: ${names}.`, { big: true });
@@ -792,8 +1023,8 @@ const ACTIONS = {
   finish(state, seat, a) {
     if (!PHASES.includes(state.phase)) fail('The game isn’t being played.');
     const warn = a.concede ? undefined : gate(a, { rule: ['The game ends when someone reaches 100 points, or both draw decks run out. End it now only if you both agree.'] });
-    state.phase = 'over'; state.attempt = null; state.battle = null;
-    const [x, y] = state.score;
+    state.phase = 'over'; state.attempt = null; state.battle = null; state.guides = []; state.guide = null;
+    const [x, y] = [0, 1].map((s) => state.score[s] + (state.extra?.[s] || 0));
     state.winner = a.concede ? other(seat) : x === y ? null : x > y ? 0 : 1;
     say(state, seat, `${a.concede ? `${state.seats[seat].name} conceded. ` : ''}${state.winner === null ? 'The game is a draw' : `${state.seats[state.winner].name} wins`}, ${Math.max(x, y)} to ${Math.min(x, y)}.`, { big: true, warn });
     return null;
@@ -808,11 +1039,11 @@ function attempting(state, seat) {
 }
 
 const SHOTS = { direct: 'a direct hit', hit: 'a hit', miss: 'a miss' };
-// WEAPONS against SHIELDS, as printed. A docked target gets half the facility's SHIELDS as well.
+// WEAPONS against SHIELDS, counting whatever affects them. A docked target gets half the facility's SHIELDS as well.
 function salvo(state, env, ids, target) {
-  const def = (id) => env.catalog.get(state.cards[id].c), host = zone(state.cards[target].z);
+  const def = (id) => live(state, env.catalog, id), host = zone(state.cards[target].z);
   const cover = host.kind === 'on' && def(host.id).type === 'Facility' ? Math.floor(num(def(host.id).shields) / 2) : 0;
-  const weapons = ids.reduce((s, id) => s + num(def(id).weapons), 0), shields = num(def(target).shields || /SHIELDS=(\d+)/.exec(def(target).text || '')?.[1]) + cover;
+  const weapons = ids.reduce((s, id) => s + num(def(id).weapons), 0), shields = num(def(target).shields === 'X' ? 8 : def(target).shields || /SHIELDS=(\d+)/.exec(def(target).text || '')?.[1]) + cover;
   return { weapons, shields, cover, result: weapons > shields * 2 ? 'direct' : weapons > shields ? 'hit' : 'miss' };
 }
 
@@ -839,11 +1070,22 @@ export function act(state, seat, action, env) {
   if (!action || typeof action.t !== 'string' || !Object.hasOwn(ACTIONS, action.t)) fail('That isn’t something the game knows how to do.');
   if (state.phase === 'lobby') fail('The game hasn’t started.');
   if (state.phase === 'over' && !['look', 'unlook'].includes(action.t)) fail('The game is over.');
+  if (state.guide && ['reveal', 'solve', 'endAttempt', 'endTurn', 'attempt', 'battle', 'battleEnd', 'resolve'].includes(action.t) && !(action.t === 'resolve' && state.guide.id === state.attempt?.cur)) fail(`Finish with ${publicName(state, env, state.guide.id)} first, or choose to do it by hand.`);
   state.last = [];
   const done = ACTIONS[action.t](state, seat, action, env);
   const [line, warn] = Array.isArray(done) ? done : [done];
   if (typeof line === 'string') say(state, seat, `${state.seats[seat].name} ${line}.`, { ...(warn && { warn }) });
+  const up = (name) => Object.values(state.cards).some((x) => x.up && !x.mute && x.z.startsWith('table:') && env.catalog.get(x.c).name === name);
+  if (state.phase === 'play') {
+    pump(state, env, kitFor(state, env));
+    if (state.quit !== undefined && state.quit !== null) ACTIONS.finish(state, state.quit, { concede: true });
+    state.bare = up('Alien Probe') && !up('Heisenberg Compensators'); state.bareDecks = up('Heisenberg Compensators');
+    state.extra = [0, 1].map((s) => bonusPoints(state, env.catalog, s));
+  }
   checkWin(state, env);
 }
+
+const people = (state, env, grp, seat) => groupIds(state, grp).filter((id) => state.cards[id].o === seat && state.cards[id].up && !idle(state.cards[id])).map((id) => live(state, env.catalog, id)).filter((c) => c.type === 'Personnel' && !c.off);
+const live2 = (state, id) => Boolean(id && state.cards[id] && inside(state.cards[id].z));
 
 export { spanOf };

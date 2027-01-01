@@ -65,10 +65,26 @@ decks made there, the three starter decks, or ones copied from a collection. It 
 Premiere, Alternate Universe and Q-Continuum cards.
 
 It does the bookkeeping (seeding order, draws, span and RANGE, staffing, scores, battles)
-and refuses moves that break the rules, saying why. Cards change rules in this game, so
-where a card's text could permit a move, the refusal has a button that says one does; the
-log tells both players. Moves nothing could permit, like people loose in space, have none.
-What a card's text does is up to the players, as it is with real cards.
+and refuses moves that break the rules, saying why. Cards change rules in this game, and the
+table can be wrong, so a refusal has a **Do it anyway** button, and the log tells both players
+it was used. (Seeding a card where it doesn't belong is a fair bluff, so that stays secret.)
+Only moves the table couldn't show or carry out have no button, like putting a person on the
+spaceline as if they were a mission.
+
+It also works through what each card says. Facing a dilemma or playing a card opens a panel
+that shows what was checked, asks whoever the card says should choose, and lists what will
+happen. Nothing changes until that player presses **Do it**. They can untick any line, or
+choose **I'll do it by hand** and move the cards themselves.
+
+Cards that are stunned, disabled, in stasis, held, counting down and so on have a badge.
+Point at or click a card to see everything affecting it, where it comes from and how long it
+lasts. Either player can add, change or remove a status, or tell the game to ignore a card's
+effect, and the log says so. Totals count equipment, events and statuses.
+
+Interrupts are played in the middle of the table. One that's aimed at something can also be
+dropped straight onto it, and only what its text allows lights up. A few cards still need the
+players: ones about things outside the game (Terraforming Station, Trust Me), and ones only
+you can settle, where the panel asks how it came out (Blackjack, Parallax Arguers).
 
 While a card is being dragged, the places it can go are outlined in green. Double-click
 plays a card, and right-click (or press and hold) lists everything else.
@@ -119,6 +135,11 @@ Without `MONGODB_URI`, games and decks are kept as files in `.data`. For live re
 [community rule book](https://stccg1e.fandom.com/wiki/Rule_Book). `test/rules.test.mjs`
 checks them one by one, `test/full-game.test.mjs` plays whole games, and
 `test/sample-game.test.mjs` replays one Decipher published.
+
+What each card does is in `play/shared/cards/`, by name. `test/cards.test.mjs` works through
+all of them with random answers (`CARD_SEEDS=20 npm test` for longer), and
+`test/effects.test.mjs` checks particular ones against their text. A card with no entry
+there is played by hand.
 
 ## Work on it
 

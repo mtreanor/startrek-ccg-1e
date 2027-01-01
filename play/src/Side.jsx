@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { Words } from '../../src/Symbol.jsx';
-import { checkRequires, checkStaffing, teamOf } from '../shared/catalog.js';
+import { checkStaffing } from '../shared/catalog.js';
+import { idle, live, liveTeam, meetsText } from '../shared/live.js';
 import { groupIds } from '../shared/engine.js';
 import { clean, fullRange, judgeAttempt, judgeBattle, rangeLeft } from '../shared/rules.js';
 import { placeOf, zone } from '../shared/zones.js';
 import { Card, CardImage, useTable } from './Card.jsx';
 import { CardWords } from './bits.jsx';
+import { StatusList } from './Status.jsx';
 
 export default function Side({ hover }) {
   const { v, def, sel, open, setBig } = useTable();
@@ -18,7 +20,7 @@ export default function Side({ hover }) {
   return (
     <aside className="side">
       <div className="preview">
-        {card ? <><button className="closer" data-peek={id} title="Look closer" onClick={() => setBig(id)}><CardImage card={card} eager /></button><CardWords card={card} /></> : <p className="hint">Point at a card to read it. Right-click for everything you can do with it.</p>}
+        {card ? <><button className="closer" data-peek={id} title="Look closer" onClick={() => setBig(id)}><CardImage card={card} eager /></button><div className="about"><CardWords card={card} /><StatusList id={id} /></div></> : <p className="hint">Point at a card to read it. Right-click for everything you can do with it.</p>}
       </div>
       <div className="tabs" role="tablist">
         <button role="tab" aria-selected={tab === 'group'} onClick={() => setTab('group')}>Here</button>
@@ -52,9 +54,9 @@ function Log() {
   );
 }
 
-// Does this team meet the mission's requirements, as far as the cards' printed skills go?
+// Does this team meet the mission's requirements, counting everything in play?
 export function Requires({ mission, team }) {
-  const ways = checkRequires(mission.requires, team);
+  const ways = mission.requires ? meetsText(mission.requires, team).ways : [];
   if (!ways.length) return <p className="hint">No printed requirements.</p>;
   return (
     <div className="requires">
@@ -67,16 +69,16 @@ export function Requires({ mission, team }) {
   );
 }
 
-const activeTeam = (v, def, grp) => teamOf(groupIds(v, grp).filter((id) => def(id) && v.cards[id].up && !v.cards[id].stop).map(def));
+const activeTeam = (v, catalog, def, grp) => liveTeam(v, catalog, groupIds(v, grp).filter((id) => def(id) && v.cards[id].up && !idle(v.cards[id])));
 
 function Group({ grp }) {
   const { v, me, def, act, catalog, sel, setSel, startAim, setOpen } = useTable();
   const z = zone(grp), host = z.kind === 'on' ? def(z.id) : null, ids = v.zones[grp] || [];
   const loc = placeOf(v, grp), mission = loc && def(loc);
-  const team = activeTeam(v, def, grp), card = host && v.cards[z.id];
+  const team = activeTeam(v, catalog, def, grp), card = host && v.cards[z.id];
   const mine = ids.filter((id) => v.cards[id].o === me && !['Ship', 'Facility'].includes(def(id)?.type)), people = ids.filter((id) => def(id)?.type === 'Personnel');
-  const stopped = people.filter((id) => v.cards[id].stop).length;
-  const staff = host?.type === 'Ship' && checkStaffing(host, ids.filter((id) => !v.cards[id].stop).map(def).filter(Boolean));
+  const stopped = people.filter((id) => idle(v.cards[id]) || live(v, catalog, id).off).length;
+  const staff = host?.type === 'Ship' && checkStaffing(host, ids.filter((id) => !idle(v.cards[id])).map((id) => live(v, catalog, id)).filter((c) => c && !c.off));
   const title = host ? host.name : `${z.kind === 'pl' ? 'Away Team' : 'In space'}${mission ? ` at ${mission.name}` : ''}`;
   const planet = mission?.marks.some((m) => m.includes('Planet')), canTry = z.kind === 'pl' || host?.type === 'Ship';
   const picked = mine.filter((id) => sel.has(id));
@@ -97,7 +99,7 @@ function Group({ grp }) {
         <>
           <p className="totals"><span>Integrity <b>{team.integrity}</b></span><span>Cunning <b>{team.cunning}</b></span><span>Strength <b>{team.strength}</b></span></p>
           <p className="skills">{[...team.skills].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([s, n]) => <span key={s}>{s}{n !== 1 ? ` ×${n}` : ''}</span>)}</p>
-          <p className="hint">As printed, {team.count} personnel{stopped ? `, leaving out ${stopped} stopped` : ''}. Equipment and events aren’t counted.</p>
+          <p className="hint">{team.count} personnel{stopped ? `, leaving out ${stopped} who can’t act` : ''}. Equipment, events and statuses are counted.</p>
         </>
       )}
       {mission && canTry && team.count > 0 && v.cards[loc].solved === undefined && <><h4>{mission.name} <button className="link" onClick={() => setOpen(`loc:${loc}`)}>Details</button></h4><Requires mission={mission} team={team} /></>}
@@ -110,7 +112,7 @@ function Group({ grp }) {
 function Attempt({ grp, label }) {
   const { v, me, catalog, act } = useTable();
   const r = judgeAttempt(v, me, grp, catalog), ok = clean(r);
-  return <button className={ok ? 'go' : 'unlikely'} disabled={r.never.length > 0} title={ok ? undefined : [...r.never, ...r.rule].join(' ')} onClick={() => act({ t: 'attempt', grp })}>{label}</button>;
+  return <button className={ok ? 'go' : 'unlikely'} disabled={r.never.length > 0} title={ok ? undefined : [...r.never, ...(r.hard || []), ...r.rule].join(' ')} onClick={() => act({ t: 'attempt', grp })}>{label}</button>;
 }
 
 // Personnel battles: pick which of the other side's groups here to fight.
@@ -122,7 +124,7 @@ function Fight({ grp, loc }) {
 }
 
 function Mission({ loc }) {
-  const { v, me, def, act, seats, setOpen, setPile } = useTable();
+  const { v, me, def, catalog, seats, setOpen, setPile } = useTable();
   const m = def(loc), card = v.cards[loc], seeds = v.zones[`seeds:${loc}`] || [];
   const groups = Object.keys(v.zones).filter((z) => /^(pl|on)/.test(z) && v.zones[z].length && placeOf(v, z) === loc && (z.startsWith('pl') ? zone(z).seat === me : def(z.slice(3))?.type === 'Ship' && v.cards[z.slice(3)].o === me));
   return (
@@ -134,7 +136,7 @@ function Mission({ loc }) {
       {card.solved === undefined && groups.map((g) => (
         <div key={g} className="option">
           <h4><button className="link" onClick={() => setOpen(g)}>{g.startsWith('pl') ? 'Your Away Team' : def(g.slice(3)).name}</button></h4>
-          <Requires mission={m} team={activeTeam(v, def, g)} />
+          <Requires mission={m} team={activeTeam(v, catalog, def, g)} />
           {!v.attempt && v.phase === 'play' && <Attempt grp={g} label="Attempt with them" />}
         </div>
       ))}

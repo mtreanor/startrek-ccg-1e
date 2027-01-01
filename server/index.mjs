@@ -203,7 +203,7 @@ export async function startServer({ port = 0, uri = '', dir, password = '', rand
         else if (m.t === 'point') room.point(seat, m.id);
       } catch (err) {
         if (err instanceof TypeError || err instanceof ReferenceError) console.error(err);
-        if (ws.readyState === 1) ws.send(JSON.stringify({ t: 'no', message: err instanceof TypeError ? 'That didn’t work.' : err.message, ...(err.may && { may: m.action }) }));
+        if (ws.readyState === 1) ws.send(JSON.stringify({ t: 'no', message: err instanceof TypeError ? 'That didn’t work.' : err.message, ...(err.may && { may: m.action, hard: err.hard }) }));
       }
     });
   });
